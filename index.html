@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-4Z0ZtHfbzSQhzIopqL26kTUV7fUWANUxlt+uWmedcb0=' 'sha256-8XwQb4r3lKNlW0fIbk8MnOQJ096DRGEYdomHxzJZidA=' 'sha256-iAbyiDOGRDE9CGcza6PuS73LoeqHqS+L25PlpxM8lZM=' 'sha256-1KYN3Us6EOo7V+PZgEYObyiwpQIR38xUc1Fqe1O2Q4U=' 'sha256-vDhEjK40WrM22GR729MUKLLOiwX5fvws7mCKRu1hcEg=' 'sha256-zPlPwSCdV76rrmn1+Czbaz6NJbr+tnxllyT5hHYMtmE=' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net data: blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-4Z0ZtHfbzSQhzIopqL26kTUV7fUWANUxlt+uWmedcb0=' 'sha256-8XwQb4r3lKNlW0fIbk8MnOQJ096DRGEYdomHxzJZidA=' 'sha256-vEjJVPwflqBSYgzg0nswW9P2wyerM+RPo1drZODmz3k=' 'sha256-1KYN3Us6EOo7V+PZgEYObyiwpQIR38xUc1Fqe1O2Q4U=' 'sha256-zGJynlyTqHEAqTNNfl+MKdok+pLvPtP+mcyQCh9Ixr8=' 'sha256-YNGxEwA3STRVWpnYzRC6Hpi3K2JMIZ8YyLz5ITd8NKA=' 'sha256-mvPdsGYECrIbuHKGBbBUVMaRi8GpoW0Sa/nuDF8xwd0=' 'sha256-IPzj+jEmBk8co6Ew8FTKf6E85fM0iiAO3q8c06QzJsA=' 'sha256-Hp4YmpJQL0KAjV2NuOHdzuH3b5XqYc6YTtaMc0davcQ=' 'sha256-zPlPwSCdV76rrmn1+Czbaz6NJbr+tnxllyT5hHYMtmE=' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net data: blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="theme-color" content="#0B1B34">
 <meta name="description" content="ScanPro AI — scanner de documents Android : caméra, OCR français/anglais, PDF, 100 % local.">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2523,7 +2523,7 @@ async function runOcr(pages, langs = Settings.get('ocrLangs')) {
 window.ScanPro = {
   get App() { return App; }, get Repo() { return Repo; }, get Settings() { return Settings; },
   get AI() { return AI; }, get Acc() { return Acc; }, get Precompta() { return Precompta; }, get PaddlePack() { return PaddlePack; }, get OcrHybrid() { return OcrHybrid; }, get accLoadPagesWords() { return accLoadPagesWords; }, get Actions() { return Actions; }, Store, PDF, ImageOps,
-  version: '2.29.0'
+  version: '2.30.0'
 };
 
 /* ------------------------------------------------------- exécution d'acte -- */
@@ -3377,7 +3377,7 @@ async function render() {
 <script>
 /* =============================================================================
  * ScanPro AI — interactions : navigation, capture caméra, éditeur de pages,
- * actions documents, OCR, export PDF, assistant local.
+ * (le reste d'ancien ui.js est scindé en ui-documents, ui-precompta, ui-extraction, ui).
  * ========================================================================== */
 'use strict';
 
@@ -4543,6 +4543,14 @@ function openShareSheet(docId) {
   $$('[data-share-fmt]', s).forEach(b=>b.addEventListener('click',()=>{ const f=b.dataset.shareFmt; closeSheet(); setTimeout(()=>shareDocumentAs(docId,f),30); }));
 }
 
+</script>
+<script>
+/* =============================================================================
+ * ScanPro AI — Actions sur les documents : OCR, export PDF, détail
+ * (scission de l'ancien ui.js ; mêmes portées globales, chargé après le fichier précédent)
+ * ========================================================================== */
+'use strict';
+
 /* ====================================================== ACTIONS DOCUMENTS = */
 async function openDocMenu(id) {
   const doc = App.docs.find(d => d.id === id) || await Repo.doc(id);
@@ -4891,6 +4899,14 @@ async function mergePdfs() {
   });
 }
 
+</script>
+<script>
+/* =============================================================================
+ * ScanPro AI — Pré-comptabilité : plan, règles, profil pays (France / Maurice)
+ * (scission de l'ancien ui.js ; mêmes portées globales, chargé après le fichier précédent)
+ * ========================================================================== */
+'use strict';
+
 /* --------------------------------------- comptabilité : extraction structurée -- */
 /* Règles (audit Phase A) : ne jamais inventer une information absente (« Non reconnu »),
    confiance par champ, TVA multiples, lignes d'articles, lien champ -> zone de la page. */
@@ -5187,6 +5203,14 @@ const Precompta = {
     return issues;
   }
 };
+
+</script>
+<script>
+/* =============================================================================
+ * ScanPro AI — Extraction comptable (Acc) et assistant local (AI)
+ * (scission de l'ancien ui.js ; mêmes portées globales, chargé après le fichier précédent)
+ * ========================================================================== */
+'use strict';
 
 const Acc = {
   /* Arrondi monétaire à 2 décimales, demi vers l'extérieur, sans erreur de représentation binaire
@@ -6389,6 +6413,14 @@ function rerenderAiPanels() {
   const elS = $('#aiSummary');
   if (elS) elS.innerHTML = `<div class="ai-out">${escapeHtml(AI.summary(text) || '—')}</div>`;
 }
+
+</script>
+<script>
+/* =============================================================================
+ * ScanPro AI — Paramètres, actions, recherche, navigation inférieure et initialisation
+ * (scission de l'ancien ui.js ; mêmes portées globales, chargé après le fichier précédent)
+ * ========================================================================== */
+'use strict';
 
 /* ============================================================= PARAMÈTRES == */
 function settingLangs() {
