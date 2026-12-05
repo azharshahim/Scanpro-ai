@@ -17,7 +17,8 @@ core = (R/'src/core.js').read_text(encoding='utf-8').replace('/*__VENDOR_SRI__*/
 vision = (R/'src/vision.js').read_text(encoding='utf-8')
 app = (R/'src/app.js').read_text(encoding='utf-8').replace('__APP_VERSION__', VERSION)
 views = (R/'src/views.js').read_text(encoding='utf-8')
-ui = (R/'src/ui.js').read_text(encoding='utf-8')
+UI_FILES = ['ui-editeur.js', 'ui-documents.js', 'ui-precompta.js', 'ui-extraction.js', 'ui.js']  # ordre de chargement
+ui_parts = [(R/'src'/f).read_text(encoding='utf-8') for f in UI_FILES]
 sw = (R/'src/sw.js').read_text(encoding='utf-8').replace('__APP_VERSION__', VERSION)
 shell = (R/'src/shell.html').read_text(encoding='utf-8')
 
@@ -27,7 +28,8 @@ def _no_preload(js):
     # (selon la découpe réseau) et requête « /${src} ». On écrit « src » en \x73rc dans les gabarits <img> :
     # la valeur JS est identique, mais le balayeur ne voit plus d'attribut src.
     return re.sub(r'(<img\b[^>`]*?)\bsrc=(["\']?\$\{)', lambda m: m.group(1) + '\\x73rc=' + m.group(2), js)
-core, vision, app, views, ui = (_no_preload(s) for s in (core, vision, app, views, ui))
+core, vision, app, views = (_no_preload(s) for s in (core, vision, app, views))
+ui_parts = [_no_preload(s) for s in ui_parts]
 
 def inline_hash(src):
     # Le navigateur hache exactement le texte entre <script> et </script>.
@@ -36,7 +38,7 @@ def inline_hash(src):
 REG = """if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }"""
-hashes = ' '.join(inline_hash(s) for s in (core, vision, app, views, ui, REG))
+hashes = ' '.join(inline_hash(s) for s in (core, vision, app, views, *ui_parts, REG))
 # Politique de sécurité : aucun script externe hors repli CDN, pas d'objet/embed, pas de formulaire sortant.
 CSP = ("default-src 'self'; "
        f"script-src 'self' 'wasm-unsafe-eval' {hashes} https://cdn.jsdelivr.net blob:; "
@@ -44,6 +46,7 @@ CSP = ("default-src 'self'; "
        "connect-src 'self' https://cdn.jsdelivr.net data: blob:; worker-src 'self' blob:; media-src 'self' blob:; "
        "object-src 'none'; base-uri 'self'; form-action 'none'")
 
+ui_scripts = ''.join('<script>\n' + s + '\n</script>\n' for s in ui_parts)
 html = f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -81,10 +84,7 @@ html = f"""<!DOCTYPE html>
 <script>
 {views}
 </script>
-<script>
-{ui}
-</script>
-<script>
+{ui_scripts}<script>
 {REG}
 </script>
 </body>
