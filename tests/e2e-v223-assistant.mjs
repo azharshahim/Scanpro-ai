@@ -15,7 +15,7 @@ await p.locator('.sheet .btn.primary').click().catch(() => {});
 // ═══════════════════ PARTIE MOTEUR (pures fonctions, via la page) ═══════════════════
 const engine = await p.evaluate(() => {
   const A = window.ScanPro.Acc, P = window.ScanPro.Precompta;
-  localStorage.removeItem(P.LEARNED_KEY); localStorage.removeItem(P.BANK_RULES_KEY); localStorage.removeItem(P.KEYS.chart);
+  P._remove(P.LEARNED_KEY); P._remove(P.BANK_RULES_KEY); P._remove(P.KEYS.chart);
   // Règle apprise : la variante sans nature établie deviendra une suggestion (incertaine)
   const learn = P.learnFromLabel('Vir Inst vers Karim Benali', '421000', { direction: 'sortie', nature: 'salaire' });
   const txs = [
@@ -72,7 +72,7 @@ check('M15 : la génération du journal ne modifie jamais les données du relev�
 
 // ═══════════════════ PARCOURS UI : mémorisation contrôlée ═══════════════════
 const docId = await p.evaluate(async () => {
-  const P = window.ScanPro.Precompta; localStorage.removeItem(P.LEARNED_KEY);
+  const P = window.ScanPro.Precompta; P._remove(P.LEARNED_KEY);
   const c = document.createElement('canvas'); c.width = 700; c.height = 1000; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1000);
   const src = c.toDataURL('image/jpeg', .92);
   const pg = { id: 'v223-1', src, crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, quad: null, deskew: 0, filter: 'none', adj: { b: 1, c: 1 } };
@@ -106,7 +106,7 @@ await p.locator('[data-act="acc-triage"][data-f="all"]').click(); await p.waitFo
 
 // ═══════════════════ Les QUATRE filtres : compteurs exacts, validées exclues des autres catégories ═══════════════════
 const filterDocId = await p.evaluate(async () => {
-  const P = window.ScanPro.Precompta; localStorage.removeItem(P.LEARNED_KEY);
+  const P = window.ScanPro.Precompta; P._remove(P.LEARNED_KEY);
   P.learnFromLabel('Vir Inst vers Karim Benali', '421000', { direction: 'sortie', nature: 'salaire' });
   const c = document.createElement('canvas'); c.width = 700; c.height = 1000; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1000);
   const src = c.toDataURL('image/jpeg', .92);
@@ -161,7 +161,7 @@ check('U-F6 : filtre Validées — 2 lignes, avec ET sans contrepartie, compteur
 check('U-F7 : le chip actif est marqué aria-pressed, les autres non', rV.chips.every(c => (c.f === 'validees') === (c.pressed === 'true')), JSON.stringify(rV.chips.map(c => [c.f, c.pressed])));
 check('U-F8 : partition identique entre l’UI et Acc.bankTriage (somme des 4 catégories = total)', oracle.counts.fiables + oracle.counts.incertaines + oracle.counts.nonReconnues + oracle.counts.validees === oracle.counts.total, JSON.stringify(oracle.counts));
 // Nettoyage de la règle Karim créée pour ce bloc : le parcours principal démarre avec un stockage de règles vide
-await p.evaluate(() => localStorage.removeItem(window.ScanPro.Precompta.LEARNED_KEY));
+await p.evaluate(() => window.ScanPro.Precompta._remove(window.ScanPro.Precompta.LEARNED_KEY));
 // Retour au document du parcours principal, filtre réinitialisé pour la suite du parcours
 await p.locator(`[data-act="acc-select"][data-id="${docId}"]`).first().click(); await p.waitForTimeout(600);
 await p.locator('[data-act="acc-triage"][data-f="all"]').first().click(); await p.waitForTimeout(400);
@@ -203,7 +203,7 @@ check('U8 : après annulation et rechargement, la correction n’est pas persist
 
 // ═══════════════════ Parcours : acceptation d'une suggestion (mémorisation également choisie) ═══════════════════
 const suggDocId = await p.evaluate(async () => {
-  const P = window.ScanPro.Precompta; localStorage.removeItem(P.LEARNED_KEY);
+  const P = window.ScanPro.Precompta; P._remove(P.LEARNED_KEY);
   P.learnFromLabel('Vir Inst vers Karim Benali', '421000', { direction: 'sortie', nature: 'salaire' });
   const c = document.createElement('canvas'); c.width = 700; c.height = 1000; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1000);
   const src = c.toDataURL('image/jpeg', .92);

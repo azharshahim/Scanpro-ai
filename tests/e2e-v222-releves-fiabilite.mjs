@@ -19,7 +19,7 @@ for (const [name, lines, pages] of [['normal', normalLines(), 1], ['hard', hardL
 }
 
 const b = await chromium.launch();
-const ctx = await b.newContext({ ...devices['Pixel 7'], viewport: { width: 360, height: 800 }, locale: 'fr-FR', acceptDownloads: true });
+const ctx = await b.newContext({ ...devices['Pixel 7'], viewport: { width: 360, height: 800 }, locale: 'fr-FR', acceptDownloads: true, bypassCSP: true /* Playwright waitForFunction utilise eval ; la CSP est testée dans e2e-v225-securite */ });
 const p = await ctx.newPage();
 const errs = [];
 p.on('pageerror', e => errs.push('pageerror: ' + e.message));
@@ -28,7 +28,7 @@ await p.goto(APP, { waitUntil: 'load', timeout: 60000 });
 await p.waitForTimeout(1200);
 await p.locator('.sheet .btn.primary').click().catch(() => {});
 await p.evaluate(async () => {
-  localStorage.clear();
+  (localStorage.clear(), window.ScanPro && window.ScanPro.Precompta && window.ScanPro.Precompta._reset());
   const Repo = window.ScanPro.Repo;
   for (const d of await Repo.list()) await Repo.remove(d.id);
 });

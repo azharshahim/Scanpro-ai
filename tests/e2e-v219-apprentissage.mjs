@@ -25,7 +25,7 @@ const TXS = [
 ];
 const r = await p.evaluate((txs) => {
   const A = window.ScanPro.Acc, P = window.ScanPro.Precompta;
-  localStorage.removeItem(P.LEARNED_KEY); localStorage.removeItem(P.BANK_RULES_KEY); localStorage.removeItem(P.KEYS.chart);
+  P._remove(P.LEARNED_KEY); P._remove(P.BANK_RULES_KEY); P._remove(P.KEYS.chart);
   const data = { transactions: JSON.parse(JSON.stringify(txs)) };
   const out = {};
   out.before = A.bankProposals(data).map(x => ({ counter: x.counterAccount, nature: x.nature }));
@@ -69,7 +69,7 @@ console.log(`   → Mesures cas de référence : proposés automatiquement ${pro
 
 // Parcours complet UI : correction manuelle → enregistrement → apprentissage → réutilisation → persistance → export
 await p.evaluate(async (txs) => {
-  const P = window.ScanPro.Precompta; localStorage.removeItem(P.LEARNED_KEY);
+  const P = window.ScanPro.Precompta; P._remove(P.LEARNED_KEY);
   const c = document.createElement('canvas'); c.width = 700; c.height = 1000; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1000);
   const src = c.toDataURL('image/jpeg', .92);
   const pg = { id: 'sal1', src, crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, quad: null, deskew: 0, filter: 'none', adj: { b: 1, c: 1 } };

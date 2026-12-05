@@ -20,7 +20,7 @@ await p.locator('.sheet .btn.primary').click().catch(() => {});
 
 // ── environnement propre : aucun document résiduel, règles apprises remises à zéro ──
 await p.evaluate(async () => {
-  localStorage.clear();
+  (localStorage.clear(), window.ScanPro && window.ScanPro.Precompta && window.ScanPro.Precompta._reset());
   const Repo = window.ScanPro.Repo;
   for (const d of await Repo.list()) await Repo.remove(d.id);
 });
