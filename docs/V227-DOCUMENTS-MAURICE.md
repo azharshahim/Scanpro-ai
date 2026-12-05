@@ -21,3 +21,12 @@ Aucun document réel n'est dans le dépôt. `tools/fixtures/gen_mu_fixtures.py` 
 - Valider sur d'autres banques mauriciennes (SBM, MauBank, Absa) et sur des relevés scannés.
 - Taux et règles VAT mauriciens détaillés (exonérés, taux zéro, VAT sur marge) à valider avec un comptable local.
 - Montants en centimes entiers ; découpage de `ui.js` ; mise à jour pdf.js / jsPDF.
+
+## V2.31 — tickets de caisse mauriciens (supermarché)
+Validé sur deux photos de tickets réels (non conservées dans le dépôt ; tests sur textes fictifs de même forme).
+- **Codes T1 / T2 / T3** (aucune légende imprimée) : convention observée T1 = VAT 15 % incluse, T2 = taux zéro, T3 = exonéré. Contrôle « à confirmer » toujours affiché.
+- **« VAT15% Included (X) »** = BASE hors VAT des articles T1, pas le montant de VAT. VAT = total T1 − T1 ÷ 1,15 (calculée, marquée « calculé »).
+- Les codes illisibles sont déduits **uniquement** si une seule répartition est compatible avec l'exonéré imprimé et la partie entière du taux zéro ; sinon l'article reste « à vérifier » et aucune VAT n'est calculée.
+- Un chiffre imprimé mal lu par l'OCR (ex. 533,91 lu 533,97) est signalé par un écart ; le calcul issu des articles est conservé.
+- Nouveau champ `vatNumber` (n° de VAT du fournisseur) ; BRN dans `siren`. `vatBreakdown` : ventilation standard / taux zéro / exonéré.
+- Limites : date perdue si l'OCR coupe la ligne ; libellés d'articles souvent déformés ; la ventilation exonéré / taux zéro n'est pas encore comptabilisée séparément.

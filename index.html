@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-4Z0ZtHfbzSQhzIopqL26kTUV7fUWANUxlt+uWmedcb0=' 'sha256-8XwQb4r3lKNlW0fIbk8MnOQJ096DRGEYdomHxzJZidA=' 'sha256-vEjJVPwflqBSYgzg0nswW9P2wyerM+RPo1drZODmz3k=' 'sha256-1KYN3Us6EOo7V+PZgEYObyiwpQIR38xUc1Fqe1O2Q4U=' 'sha256-zGJynlyTqHEAqTNNfl+MKdok+pLvPtP+mcyQCh9Ixr8=' 'sha256-YNGxEwA3STRVWpnYzRC6Hpi3K2JMIZ8YyLz5ITd8NKA=' 'sha256-mvPdsGYECrIbuHKGBbBUVMaRi8GpoW0Sa/nuDF8xwd0=' 'sha256-IPzj+jEmBk8co6Ew8FTKf6E85fM0iiAO3q8c06QzJsA=' 'sha256-Hp4YmpJQL0KAjV2NuOHdzuH3b5XqYc6YTtaMc0davcQ=' 'sha256-zPlPwSCdV76rrmn1+Czbaz6NJbr+tnxllyT5hHYMtmE=' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net data: blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-4Z0ZtHfbzSQhzIopqL26kTUV7fUWANUxlt+uWmedcb0=' 'sha256-8XwQb4r3lKNlW0fIbk8MnOQJ096DRGEYdomHxzJZidA=' 'sha256-81bvKYXCg1GHxVY2x9Jf+8EXxqmA/tt7VPkaLDl6/TA=' 'sha256-1KYN3Us6EOo7V+PZgEYObyiwpQIR38xUc1Fqe1O2Q4U=' 'sha256-zGJynlyTqHEAqTNNfl+MKdok+pLvPtP+mcyQCh9Ixr8=' 'sha256-YNGxEwA3STRVWpnYzRC6Hpi3K2JMIZ8YyLz5ITd8NKA=' 'sha256-mvPdsGYECrIbuHKGBbBUVMaRi8GpoW0Sa/nuDF8xwd0=' 'sha256-27Gc2yTrfvT7XpyMUpnm6XECZXPaiHn/AsI7CR8//m0=' 'sha256-Hp4YmpJQL0KAjV2NuOHdzuH3b5XqYc6YTtaMc0davcQ=' 'sha256-zPlPwSCdV76rrmn1+Czbaz6NJbr+tnxllyT5hHYMtmE=' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net data: blob:; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="theme-color" content="#0B1B34">
 <meta name="description" content="ScanPro AI — scanner de documents Android : caméra, OCR français/anglais, PDF, 100 % local.">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2523,7 +2523,7 @@ async function runOcr(pages, langs = Settings.get('ocrLangs')) {
 window.ScanPro = {
   get App() { return App; }, get Repo() { return Repo; }, get Settings() { return Settings; },
   get AI() { return AI; }, get Acc() { return Acc; }, get Precompta() { return Precompta; }, get PaddlePack() { return PaddlePack; }, get OcrHybrid() { return OcrHybrid; }, get accLoadPagesWords() { return accLoadPagesWords; }, get Actions() { return Actions; }, Store, PDF, ImageOps,
-  version: '2.30.0'
+  version: '2.31.0'
 };
 
 /* ------------------------------------------------------- exécution d'acte -- */
@@ -5270,7 +5270,7 @@ const Acc = {
     ];
     let best = { type: 'autre_comptable', score: 0 };
     // Ticket de caisse : « Total N articles », ligne de caisse / ticket, tableau de TVA par code.
-    if (/total\s+\d+\s+articles?/.test(t) && /\b(?:caisse|ticket)\b/.test(t)) return { type: 'ticket_caisse', label: 'Ticket de caisse', score: 6, confidence: 80, proposed: true };
+    if ((/total\s+\d+\s+articles?/.test(t) && /\b(?:caisse|ticket)\b/.test(t)) || (/ero\s*rated/.test(t) && /exempt/.test(t) && /total/.test(t))) return { type: 'ticket_caisse', label: 'Ticket de caisse', score: 6, confidence: 80, proposed: true };
     for (const [type, words] of rules) {
       let s = 0; for (const w of words) if (t.includes(w)) s += w.length > 8 ? 2 : 1;
       if (s > best.score) best = { type, score: s };
@@ -5297,6 +5297,83 @@ const Acc = {
     }
     return null;
   },
+  /** V2.31 — Ticket de caisse mauricien (supermarché). Prix TTC ; chaque article porte un code T1/T2/T3 SANS légende imprimée.
+      Convention observée : T1 = VAT 15 % incluse, T2 = taux zéro, T3 = exonéré. « VAT15% Included (X) » est la BASE hors VAT
+      des articles T1 (pas le montant de VAT). Un code illisible n'est déduit que si UNE SEULE répartition est compatible avec les
+      montants imprimés (exonéré exact, partie entière du taux zéro) ; sinon l'article reste « à vérifier ». */
+  muTicket(t, lines) {
+    const AMT = '(\\d{1,3}(?:,\\d{3})*\\.\\d{2}|\\d+\\.\\d{2})';
+    const grab = (re) => { const m = t.match(re); return m ? Acc.parseAmount(m[1]) : null; };
+    const CODE = { '1': 1, 'I': 1, 'l': 1, '|': 1, '2': 2, '3': 3 };
+    const items = [];
+    for (const l of lines) {
+      const m = l.match(/^(.*?)\s+Rs\s?(\d[\d,]*\.\d{2})\s+T[^\w\s]{0,2}[A-Za-z]?\s*([0-9Il|])?\S*\s*$/);
+      if (!m || /sub\s*total|\bvat\b|ero\s*rated|exempt|\btotal\b|\bcash\b|\bchange\b|\bvisa\b/i.test(m[1])) continue;
+      const amount = Acc.parseAmount(m[2]); if (amount == null) continue;
+      const description = m[1].replace(/^(?:[^A-Za-z0-9]*\b\w{1,2}\b\s+)+/, '').replace(/\s{2,}/g, ' ').trim() || m[1].trim();
+      items.push({ description, qty: 1, unitPrice: amount, discount: null, vatRate: null, amount, confidence: 60, ttc: true, code: m[3] ? (CODE[m[3]] || null) : null });
+    }
+    // valeurs imprimées utiles aux recoupements (l'OCR peut perdre un chiffre : on ne s'y fie que pour CONTRÔLER)
+    const baseP = (() => { const m = t.match(/included\s*\(\s*(\d[\d,]*)[.,\s](\d{2})\b/i); return m ? Acc.parseAmount(m[1] + '.' + m[2]) : null; })();
+    const exemptP = (() => { const m = t.match(/exempt\s*\(\s*(\d[\d,]*)[.,](\d{2})/i); return m ? Acc.parseAmount(m[1] + '.' + m[2]) : null; })();
+    const zeroHint = (() => { const m = t.match(/ero\s*rated\s*\(\s*(\d[\d,]*)/i); return m ? Acc.parseAmount(m[1]) : null; })();
+    const subtotal = grab(new RegExp('sub\\s*total[^\\d\\n]{0,40}Rs\\s?' + AMT, 'i'));
+    const totalP = grab(new RegExp('(?<!sub\\s*)\\btotal\\b[^\\d\\n]{0,40}Rs\\s?' + AMT, 'i'));
+    const cash = grab(new RegExp('\\bcash\\b[^\\d\\n]{0,40}Rs\\s?' + AMT, 'i'));
+    const change = grab(new RegExp('\\bchange\\b[^\\d\\n]{0,40}Rs\\s?' + AMT, 'i'));
+    const card = grab(new RegExp('\\b(?:visa|master\\s?card|card|amex|juice|maucas)\\b[^\\d\\n]{0,40}Rs\\s?' + AMT, 'i'));
+    const itemCount = (() => { const m = t.match(/item\s*count\s*:?\s*(\d+)/i); return m ? Number(m[1]) : null; })();
+    const dm = t.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\s+\d{1,2}:\d{2}/);
+    const date = dm ? String(dm[1]).padStart(2, '0') + '/' + String(dm[2]).padStart(2, '0') + '/' + dm[3] : '';
+    const trans = (t.match(/trans\s*[:.]?\s*(\d{4,8})/i) || [])[1] || '';
+    const vatNumber = (t.match(/\bVAT\s*[:.]?\s*(\d{8})\b/i) || [])[1] || '';
+    let supplier = ''; for (const l of lines.slice(0, 14)) { const m = l.match(/^\W*(?:[A-Za-z]\s+)?([A-Z][A-Z0-9&.' -]*?\b(?:LTD|LTEE|LTÉE|LIMITED)\b)/); if (m) { supplier = m[1].trim(); break; } }
+    // déduction des codes illisibles : une seule répartition compatible avec les montants imprimés
+    const unknown = items.filter(i => i.code == null);
+    let inferred = 0;
+    if (unknown.length && unknown.length <= 12 && (exemptP != null || zeroHint != null)) {
+      const base = [0, 0, 0, 0]; for (const i of items) if (i.code) base[i.code] += Acc.cents(i.amount);
+      const sols = []; const n = unknown.length, cs = unknown.map(i => Acc.cents(i.amount));
+      const total3 = Math.pow(3, n);
+      for (let k = 0; k < total3 && sols.length < 2; k++) {
+        const s = base.slice(); let x = k; const asg = [];
+        for (let j = 0; j < n; j++) { const c = (x % 3) + 1; x = Math.floor(x / 3); s[c] += cs[j]; asg.push(c); }
+        if (exemptP != null && s[3] !== Acc.cents(exemptP)) continue;
+        if (zeroHint != null && Math.floor(s[2] / 100) !== zeroHint) continue;
+        sols.push(asg);
+      }
+      if (sols.length === 1) { unknown.forEach((it, j) => { it.code = sols[0][j]; it.inferred = true; inferred++; }); }
+    }
+    const cat = { 1: ['standard', 15], 2: ['taux-zero', 0], 3: ['exonere', 0] };
+    for (const i of items) if (i.code) { i.vatCategory = cat[i.code][0]; i.vatRate = cat[i.code][1]; i.confidence = i.inferred ? 50 : 70; }
+    const unresolved = items.filter(i => !i.code).length;
+    const g = (c) => Acc.sum(items.filter(i => i.code === c), i => i.amount);
+    const s1 = g(1), s2 = g(2), s3 = g(3);
+    const itemsSum = Acc.sum(items, i => i.amount);
+    // total : valeur imprimée si lisible, sinon règlement par carte, sinon espèces − rendu, sinon somme des articles (« calculé »)
+    let total = totalP ?? subtotal ?? card ?? (cash != null && change != null ? Acc.sum([cash, -change]) : null), totalSrc = 'imprime';
+    if (total == null && items.length) { total = itemsSum; totalSrc = 'calcule'; }
+    const baseCalc = unresolved ? null : Acc.r2(s1 / 1.15);
+    const vatCalc = baseCalc == null ? null : Acc.r2(s1 - baseCalc);
+    const ht = (total != null && vatCalc != null) ? Acc.r2(total - vatCalc) : null;
+    const vat = (vatCalc != null && s1 > 0) ? [{ rate: 15, amount: vatCalc, base: baseCalc, calculated: true }] : [];
+    const breakdown = [{ code: 'T1', label: 'Standard 15 % (VAT incluse)', gross: s1, base: baseCalc, vat: vatCalc },
+                       { code: 'T2', label: 'Taux zéro (0 %)', gross: s2 }, { code: 'T3', label: 'Exonéré', gross: s3 }];
+    const controls = [];
+    controls.push(Acc.ctl('Convention des codes T1 / T2 / T3', 'a-controler', 'Interprétés selon la convention observée sur ces tickets (T1 = VAT 15 % incluse, T2 = taux zéro, T3 = exonéré) : aucune légende n’est imprimée, à confirmer pour ce magasin. Taux zéro et exonéré n’ont pas le même traitement fiscal.'));
+    if (unresolved) controls.push(Acc.ctl('Codes VAT illisibles', 'a-controler', unresolved + ' article(s) sans code T lisible et sans déduction possible : la VAT n’est pas calculée, aucun montant inventé.'));
+    if (inferred) controls.push(Acc.ctl('Codes VAT déduits', 'a-controler', inferred + ' article(s) dont le code T n’a pas été lu ont été classés par déduction (une seule répartition compatible avec les montants imprimés) : à vérifier.'));
+    if (!unresolved) {
+      if (baseP == null) controls.push(Acc.ctl('Base VAT 15 % : T1 ÷ 1,15 = base imprimée', 'impossible', 'Base imprimée illisible : comparaison impossible (base recalculée ' + baseCalc + ').'));
+      else { const ok = Acc.near(baseCalc, baseP, 0.02); controls.push(Acc.ctl('Base VAT 15 % : T1 ÷ 1,15 = base imprimée', ok ? 'conforme' : 'ecart', 'T1 ' + s1 + ' ÷ 1,15 = ' + baseCalc + ' · base imprimée lue : ' + baseP + (ok ? '' : ' — l’OCR a probablement mal lu un chiffre imprimé ; le calcul à partir des articles est conservé.'), baseCalc)); }
+      if (exemptP != null) controls.push(Acc.ctl('Exonéré (T3) = montant imprimé', Acc.near(s3, exemptP, 0.01) ? 'conforme' : 'ecart', 'Articles T3 : ' + s3 + ' · imprimé : ' + exemptP));
+      if (zeroHint != null) controls.push(Acc.ctl('Taux zéro (T2) = montant imprimé', Math.floor(s2) === zeroHint ? 'conforme' : 'ecart', 'Articles T2 : ' + s2 + ' · imprimé (partie entière lisible) : ' + zeroHint));
+    }
+    if (itemCount != null) controls.push(Acc.ctl('Nombre d’articles = « Item count »', items.length === itemCount ? 'conforme' : 'ecart', items.length + ' article(s) lus · imprimé : ' + itemCount));
+    if (card != null && total != null) controls.push(Acc.ctl('Règlement carte = total', Acc.near(card, total, 0.01) ? 'conforme' : 'ecart', 'Carte : ' + card + ' · total : ' + total));
+    if (cash != null && change != null && total != null) controls.push(Acc.ctl('Espèces − rendu = total', Acc.near(Acc.sum([cash, -change]), total, 0.01) ? 'conforme' : 'ecart', 'Espèces ' + cash + ' − rendu ' + change + ' = ' + Acc.sum([cash, -change]) + ' · total : ' + total));
+    return { items, supplier, vatNumber, date, trans, total, totalSrc, ht, vat, breakdown, controls, itemsSum };
+  },
   extractInvoice(text, pagesWords) {
     const t = String(text || '');
     const lines = t.split(/\n/).map(x => x.trim()).filter(Boolean);
@@ -5311,11 +5388,12 @@ const Acc = {
     const isAvoir = cls.type === 'avoir' || /\bavoir\b/i.test(t);
     // émetteur : uniquement si libellé explicite (correction C-03 : jamais la 1re/dernière ligne)
     const isTicket = cls.type === 'ticket_caisse';
+    const mu = (isTicket && /ero\s*rated|exempt/i.test(t)) ? Acc.muTicket(t, lines) : null;   // V2.31 : ticket mauricien
     // Émetteur : libellé explicite d'abord. À défaut (factures de grossiste, tickets), suggestion issue de la
     // GÉOMÉTRIE : premier bloc de texte en haut à gauche de la page 1, signalée « à vérifier » (jamais certaine).
     let supplierGuess = false;
     let supplier = labeled(/(?:fournisseur|émetteur|emetteur|émettrice|de la part de|supplier|seller|vendor|issued by)\s*[:\-]\s*(.+)$/i)
-      || labeled(/(?:société|entreprise)\s+émettrice\s*[:\-]\s*(.+)$/i);
+      || labeled(/(?:société|entreprise)\s+émettrice\s*[:\-]\s*(.+)$/i) || (mu && mu.supplier) || '';
     if (!supplier) {
       const bad = /facture|page|date|t[ée]l|n[°º]|ticket|caisse|client|^\W*$|siret|tva|www|http|@/i;
       if (isTicket) {
@@ -5344,7 +5422,7 @@ const Acc = {
     const textDate = (() => { const m = t.match(/\b(\d{1,2})\s+(janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b/i); return m ? String(m[1]).padStart(2, '0') + '/' + String(FRM[m[2].toLowerCase()]).padStart(2, '0') + '/' + m[3] : ''; })();
     const issueDate = labeled(/(?:date\s*d['’]?(?:émission|emission|facturation)|date\s*de\s*facture|date\s*facture|date)\s*[:\-]\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i)
       || labeled(/(?:invoice\s*date|date\s*of\s*issue|issue\s*date)\s*[:\-]?\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i)
-      || (isTicket ? (textDate || labeled(/\b(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})\b/)) : '');
+      || (mu && mu.date) || (isTicket ? (textDate || labeled(/\b(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})\b/)) : '');
     // échéance : libellé explicite uniquement (correction C-04)
     const dueDate = labeled(/(?:échéance|echeance|à régler avant|payable avant|date\s*d['’]?échéance|due\s*date|payment\s*due)\s*[:\-]?\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i);
     const orderRef = labeled(/(?:référence\s*(?:de\s*)?commande|bon de commande|commande\s*n[°o]?|référence client|votre référence)\s*[:#\-]?\s*([A-Z0-9\-\/]{3,30})/i);
@@ -5352,8 +5430,8 @@ const Acc = {
       || labeled(/(paiement\s*à\s*\d+\s*jours?.*)$/i);
     const enAmt = '(-?\\d{1,3}(?:[, ]\\d{3})*\\.\\d{2}|-?\\d+\\.\\d{2})';
     const moneyEn = (re) => { const m = t.match(new RegExp(re.replace('AMT', enAmt), 'i')); return m ? Acc.parseAmount(m[1]) : null; };
-    const totalHT = moneyEn('(?:sub-?total|total\\s*(?:excl\\.?|excluding|before|ex\\.?)\\s*vat|net\\s*amount)[^-\\d\\n]*AMT') ?? money(/total\s*(?:ht|h\.t\.?|hors\s*taxe)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i) ?? money(/montant\s*hors\s*t\.?v\.?a\.?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
-    const totalTTC = moneyEn('(?:total\\s*(?:incl\\.?|including)\\s*vat|grand\\s*total|total\\s*(?:amount\\s*)?due|amount\\s*due|invoice\\s*total)[^-\\d\\n]*AMT') ?? money(/total\s*(?:ttc|à\s*payer|a\s*payer)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i)
+    const totalHT = mu ? mu.ht : moneyEn('(?:sub-?total|total\\s*(?:excl\\.?|excluding|before|ex\\.?)\\s*vat|net\\s*amount)[^-\\d\\n]*AMT') ?? money(/total\s*(?:ht|h\.t\.?|hors\s*taxe)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i) ?? money(/montant\s*hors\s*t\.?v\.?a\.?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
+    const totalTTC = mu ? mu.total : moneyEn('(?:total\\s*(?:incl\\.?|including)\\s*vat|grand\\s*total|total\\s*(?:amount\\s*)?due|amount\\s*due|invoice\\s*total)[^-\\d\\n]*AMT') ?? money(/total\s*(?:ttc|à\s*payer|a\s*payer)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i)
       ?? (isTicket ? money(/total\s+\d+\s+articles?\s+(-?\d+(?:[.,]\d{2}))/i) : null)
       ?? money(/net\s*à\s*payer[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
     const deposit = money(/(?:acompte|arrhes)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
@@ -5369,8 +5447,8 @@ const Acc = {
     // « VAT 15% : Rs 1,234.56 » (factures mauriciennes, montants à virgule des milliers)
     for (const m of t.matchAll(/\bVAT\s*(?:@|at)?\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*[:\-]?\s*(?:Rs\.?|MUR)?\s*(-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2})/gi)) { const rate = Number(m[1]), amt = Acc.parseAmount(m[2]); if (amt != null && rate > 0 && !vatMap.has(rate)) vatMap.set(rate, amt); }
     for (const re of vatRes) { let m; while ((m = re.exec(t))) { const rate = Acc.parseAmount(m[1]); const amt = Acc.parseAmount(m[2]); if (rate != null && amt != null && rate > 0 && rate <= 30 && !vatMap.has(rate)) vatMap.set(rate, amt); } }
-    const vat = [...vatMap.entries()].map(([rate, amount]) => ({ rate, amount }));
-    const vatTotal = vat.length ? Acc.sum(vat, v => v.amount) : moneyEn('(?:total\\s*vat|vat\\s*amount)[^-\\d\\n]*AMT') ?? money(/(?:montant\s*)?tva\s*(?:\d+[.,]?\d*\s*%)?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
+    const vat = mu ? mu.vat : [...vatMap.entries()].map(([rate, amount]) => ({ rate, amount }));
+    const vatTotal = (mu && !vat.length) ? null : vat.length ? Acc.sum(vat, v => v.amount) : moneyEn('(?:total\\s*vat|vat\\s*amount)[^-\\d\\n]*AMT') ?? money(/(?:montant\s*)?tva\s*(?:\d+[.,]?\d*\s*%)?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
     // lignes d'articles : « description  qté x PU  [=] total » (correction C-01)
     const items = [];
     for (const l of lines) {
@@ -5390,6 +5468,7 @@ const Acc = {
       }
     }
     const currency = /€|EUR/.test(t) ? 'EUR' : (/\bMUR\b|\bRs\b/.test(t) ? 'MUR' : (/\$|USD/.test(t) ? 'USD' : ''));
+    if (mu) { items.length = 0; items.push(...mu.items); }
     const totalHTv = totalHT != null ? totalHT : (ticketHT.length ? Acc.sum(ticketHT, x => x.ht) : null);
     const fields = {
       docType: F(isAvoir ? 'Avoir' : cls.label, cls.confidence),
@@ -5397,7 +5476,8 @@ const Acc = {
       address: F(address && /\d/.test(address) ? address : '', address ? 45 : 0),
       siren: F(cleanId(sirenM && sirenM[1]) || (cleanId(siretM && siretM[1]).length === 14 ? cleanId(siretM[1]).slice(0, 9) : ''), 88),
       siret: F(cleanId(siretM && siretM[1]), 88),
-      invoiceNumber: F(numLabeled || numPattern, numLabeled ? 90 : 72),
+      invoiceNumber: F(numLabeled || numPattern || (mu && mu.trans ? 'Trans ' + mu.trans : ''), numLabeled ? 90 : 72),
+      vatNumber: F((mu && mu.vatNumber) || ((t.match(/\bVAT\s*(?:no\.?|number|reg(?:istration)?\.?\s*(?:no\.?)?)?\s*[:.#]?\s*(\d{8})\b/i) || [])[1] || ''), 85),
       issueDate: F(issueDate, issueDate ? 88 : 0),
       dueDate: F(dueDate, dueDate ? 85 : 0),
       validityDate: F(labeled(/(?:validité|valable jusqu['’]au|date de validité)\s*[:\-]?\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i), 80),
@@ -5409,6 +5489,11 @@ const Acc = {
       totalTTC: F(totalTTC != null ? String(totalTTC) : '', 85),
       currency: F(currency, currency ? 80 : 0)
     };
+    if (mu) {   // valeurs DÉDUITES des articles : marquées « calculé », jamais présentées comme lues
+      if (fields.invoiceNumber.value !== Acc.NR && /^Trans /.test(fields.invoiceNumber.value)) Object.assign(fields.invoiceNumber, { status: 'a-verifier', confidence: 50 });
+      for (const k of ['totalHT', 'vatAmount']) if (fields[k].value !== Acc.NR) Object.assign(fields[k], { status: 'calcule', confidence: 70 });
+      if (mu.totalSrc === 'calcule' && fields.totalTTC.value !== Acc.NR) Object.assign(fields.totalTTC, { status: 'calcule', confidence: 60 });
+    }
     // contrôles de cohérence (valeurs reconnues uniquement, jamais recalculées à la place)
     const controls = [];
     if (totalHTv != null && totalTTC != null && vatTotal != null) {
@@ -5438,8 +5523,9 @@ const Acc = {
       const pays = [...t.matchAll(/^\s*(?:bon d['’]achat|amex|cb|visa|mastercard|esp[èe]ces|carte[^\d\n]*)\s+(\d+[.,]\d{2})\s*$/gim)].map(m => Acc.parseAmount(m[1])).filter(v => v != null);
       if (pays.length && totalTTC != null) { const sp = Acc.sum(pays); controls.push(Acc.ctl('Somme des règlements = total TTC', Acc.near(sp, totalTTC, 0.05) ? 'conforme' : 'ecart', pays.length + ' règlement(s) : ' + sp + ' · total TTC : ' + totalTTC)); }
     }
+    if (mu) controls.push(...mu.controls);
     Acc._finishControls(controls);
-    return { docType: isAvoir ? 'avoir' : cls.type, proposedType: cls, fields, lines: items, vat, controls,
+    return { docType: isAvoir ? 'avoir' : cls.type, proposedType: cls, fields, lines: items, vat, controls, vatBreakdown: mu ? mu.breakdown : undefined,
       disclaimer: 'Extraction locale à vérifier champ par champ. Les valeurs recalculées (contrôles) ne remplacent jamais les montants reconnus.' };
   },
   extractPayroll(text, pagesWords) {
