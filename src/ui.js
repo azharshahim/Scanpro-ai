@@ -1524,7 +1524,7 @@ async function mergePdfs() {
    action humaine explicite. */
 const Precompta = {
   KEYS: { chart: 'scanproAi.planComptable.v1', journals: 'scanproAi.journaux.v1', rules: 'scanproAi.reglesCompta.v1', vat: 'scanproAi.tauxTva.v1', tiers: 'scanproAi.tiers.v1' },
-  DEFAULT_CHART: [
+  _CHART_FR: [
     ['101000', 'Capital', 'Capitaux'], ['401000', 'Fournisseurs', 'Tiers'], ['411000', 'Clients', 'Tiers'],
     ['445660', 'TVA déductible sur biens et services', 'TVA'], ['445710', 'TVA collectée', 'TVA'],
     ['512000', 'Banque', 'Trésorerie'], ['531000', 'Caisse', 'Trésorerie'],
@@ -1539,14 +1539,48 @@ const Precompta = {
     ['701000', 'Ventes de produits finis', 'Produit'], ['706000', 'Prestations de services', 'Produit'],
     ['707000', 'Ventes de marchandises', 'Produit']
   ].map(([num, label, cat]) => ({ num, label, cat, active: true })),
+  /* ---- Profil pays (V2.27) ---------------------------------------------------------------------------
+     France : plan comptable général (PCG) et TVA française par défaut.
+     Maurice : AUCUN plan comptable n'est imposé. Le profil fournit seulement une courte liste de codes LIBRES
+     (4 chiffres, modifiables, à adapter à chaque dossier), la TVA à 15 % (taux zéro à 0 %), la devise MUR.
+     Rien n'est écrasé : un plan, des règles ou des taux enregistrés par l'utilisateur priment toujours. */
+  country() { try { return (typeof Settings !== 'undefined' && Settings.get('country')) || 'FR'; } catch (e) { return 'FR'; } },
+  _CHART_MU: [
+    ['1000', 'Capital et réserves', 'Capitaux'], ['1500', 'Emprunts', 'Capitaux'], ['2000', 'Immobilisations', 'Immobilisation'],
+    ['4000', 'Fournisseurs', 'Tiers'], ['4100', 'Clients', 'Tiers'], ['4200', 'Personnel — rémunérations dues', 'Tiers'],
+    ['4400', 'VAT récupérable (achats)', 'TVA'], ['4410', 'VAT collectée (ventes)', 'TVA'],
+    ['5000', 'Banque', 'Trésorerie'], ['5100', 'Caisse', 'Trésorerie'], ['5800', 'Virements internes', 'Trésorerie'],
+    ['6000', 'Achats de marchandises', 'Charge'], ['6100', 'Fournitures et petit équipement', 'Charge'], ['6200', 'Loyers', 'Charge'],
+    ['6300', 'Eau, électricité, télécommunications', 'Charge'], ['6400', 'Assurances', 'Charge'], ['6500', 'Frais bancaires', 'Charge'],
+    ['6600', 'Salaires', 'Charge'], ['6610', 'Contributions sociales (CSG, NSF)', 'Charge'], ['6700', 'Honoraires', 'Charge'],
+    ['6800', 'Voyages et déplacements', 'Charge'], ['7000', 'Ventes de marchandises', 'Produit'], ['7100', 'Prestations de services', 'Produit']
+  ].map(([num, label, cat]) => ({ num, label, cat, active: true })),
+  _RULES_MU: { achatCharge: '6000', achatTva: '4400', fournisseur: '4000', venteProduit: '7100', venteTva: '4410', client: '4100', banque: '5000', caisse: '5100', journalAchat: 'HA', journalVente: 'VT', journalBanque: 'BQ' },
+  _VAT_MU: [15, 0],
+  _BANK_MU: [
+    { pattern: 'ceb|central electricity|cwa|central water|mauritius telecom|my\\.?t\\b|emtel|chili|cellplus|internet|fibre', account: '6300', conf: 80, why: 'Eau, électricité ou télécommunications reconnus' },
+    { pattern: 'swan|sicom|mua\\b|new india|insurance|assurance|jubilee|mcb insurance', account: '6400', conf: 80, why: 'Prime d’assurance reconnue' },
+    { pattern: 'csg|nsf|prgf|national pension|national savings fund|mra\\b.*(paye|csg|nps)', account: '6610', conf: 75, why: 'Contribution sociale reconnue (CSG, NSF, PRGF)' },
+    { pattern: 'fees?\\b|charges?\\b|commission|bank charge|frais|agios', account: '6500', conf: 70, why: 'Frais bancaires reconnus' },
+    { pattern: 'rent\\b|loyer|lease|bail', account: '6200', conf: 75, why: 'Loyer ou location reconnu' },
+    { pattern: 'salary|salaire|wages?|payroll|paie', sens: 'sortie', account: '4200', conf: 65, why: 'Salaire net présumé (à confirmer : 6600 brut / 4200 net selon l’écriture de paie)', alternatives: ['6600'] },
+    { pattern: 'own account|virement interne|ib own|between accounts', account: '5800', conf: 60, why: 'Virement entre comptes présumé — vérifier le compte d’arrivée' },
+    { pattern: 'vat refund|mra.*vat|vat payment', account: '4400', conf: 55, why: 'Mouvement de VAT avec la MRA — nature à confirmer', alternatives: ['4410'] },
+    { pattern: 'invoice|facture|supplier|fournisseur', sens: 'sortie', account: '4000', conf: 50, why: 'Paiement fournisseur présumé' },
+    { pattern: 'invoice|facture|customer|client|payment received', sens: 'entree', account: '4100', conf: 50, why: 'Encaissement client présumé', alternatives: ['7100'] }
+  ],
+  get DEFAULT_CHART() { return Precompta.country() === 'MU' ? Precompta._CHART_MU : Precompta._CHART_FR; },
+  get DEFAULT_RULES() { return Precompta.country() === 'MU' ? Precompta._RULES_MU : Precompta._RULES_FR; },
+  get DEFAULT_VAT_RATES() { return Precompta.country() === 'MU' ? Precompta._VAT_MU : Precompta._VAT_FR; },
+  get DEFAULT_BANK_RULES() { return Precompta.country() === 'MU' ? Precompta._BANK_MU : Precompta._BANK_FR; },
   DEFAULT_JOURNALS: [
     { code: 'HA', label: 'Achats', active: true }, { code: 'VT', label: 'Ventes', active: true },
     { code: 'BQ', label: 'Banque', active: true }, { code: 'CA', label: 'Caisse', active: true },
     { code: 'OD', label: 'Opérations diverses', active: true }
   ],
-  DEFAULT_RULES: { achatCharge: '607000', achatTva: '445660', fournisseur: '401000', venteProduit: '706000', venteTva: '445710', client: '411000', banque: '512000', caisse: '531000', journalAchat: 'HA', journalVente: 'VT', journalBanque: 'BQ' },
+  _RULES_FR: { achatCharge: '607000', achatTva: '445660', fournisseur: '401000', venteProduit: '706000', venteTva: '445710', client: '411000', banque: '512000', caisse: '531000', journalAchat: 'HA', journalVente: 'VT', journalBanque: 'BQ' },
   RULE_LABELS: { achatCharge: 'Compte de charge (achats)', achatTva: 'TVA déductible (achats)', fournisseur: 'Compte fournisseur', venteProduit: 'Compte de produit (ventes)', venteTva: 'TVA collectée (ventes)', client: 'Compte client', banque: 'Compte banque', caisse: 'Compte caisse', journalAchat: "Journal d'achat", journalVente: 'Journal de vente', journalBanque: 'Journal de banque' },
-  DEFAULT_VAT_RATES: [20, 10, 5.5, 2.1, 0],
+  _VAT_FR: [20, 10, 5.5, 2.1, 0],
   /* ---- Stockage (V2.25) : IndexedDB, avec cache mémoire synchrone ------------------
      Avant la V2.25, ces données vivaient dans localStorage (≈ 5 Mo, écriture synchrone, échec silencieux).
      Elles sont désormais en IndexedDB (store « kv », préfixe « pc: »). L'API reste synchrone :
@@ -1655,16 +1689,16 @@ const Precompta = {
   // Les règles déjà enregistrées par les utilisateurs sont lues sous cette ancienne clé puis migrées.
   BANK_RULES_KEY_LEGACY: '[REDACTED:CREDENTIAL]',
   LEARNED_KEY: 'scanproAi.' + 'apprentissagesBanque.v1',
-  DEFAULT_BANK_RULES: [
+  _BANK_FR: [
     { pattern: 'edf|engie|électricité|electricite|énergie|energie|veolia|suez', account: '606100', conf: 85, why: 'Libellé énergie/électricité reconnu' },
     { pattern: 'sfr|free|orange|bouygues|télécom|telecom|mobile', account: '626000', conf: 85, why: 'Libellé télécommunications reconnu' },
     { pattern: 'urssaf|ag2r|retraite|cotisation|mutuelle santé|secu|securite sociale', account: '645000', conf: 80, why: 'Cotisation sociale reconnue (compte de charges sociales du plan)', alternatives: ['431000'] },
-    { pattern: 'allianz|maif|axa|macif|assurance|gan\b|matmut', account: '616000', conf: 80, why: 'Prime d’assurance reconnue' },
+    { pattern: 'allianz|maif|axa|macif|assurance|gan\\b|matmut', account: '616000', conf: 80, why: 'Prime d’assurance reconnue' },
     { pattern: 'frais|commission|cotis.*compte|offre compte|tenue de compte|carte.*frais|agios|intérêts débiteurs', account: '627000', conf: 75, why: 'Frais bancaires reconnus' },
     { pattern: 'loyer|bail|location(?!.*véhicule)', account: '613000', conf: 75, why: 'Loyer/location reconnu', alternatives: ['612000'] },
     { pattern: 'salaire|paie du|paye|bulletin', sens: 'sortie', account: '421000', conf: 70, why: 'Salaire net présumé (à confirmer : 641 brut / 421 net selon écriture de paie)', alternatives: ['641000'] },
     { pattern: 'matériel|materiel|équipement|equipement|ordinateur|machine', account: '607000', conf: 45, why: 'Achat de matériel : charge ou immobilisation selon montant/durée — arbitrage requis', alternatives: ['218000'] },
-    { pattern: 'fac\s*n|facture.*fournisseur|prlv.*fournisseur', sens: 'sortie', account: '401000', conf: 55, why: 'Paiement fournisseur présumé' },
+    { pattern: 'fac\\s*n|facture.*fournisseur|prlv.*fournisseur', sens: 'sortie', account: '401000', conf: 55, why: 'Paiement fournisseur présumé' },
     { pattern: 'r[èe]glement.*facture|facture.*client|encaissement|vir.*client|client.*facture', sens: 'entree', account: '411000', conf: 55, why: 'Encaissement client présumé', alternatives: ['706000'] },
     { pattern: 'virement interne|vir interne|entre comptes|alimentation compte', account: '580000', conf: 60, why: 'Virement entre comptes présumé — vérifier le compte d’arrivée' },
     { pattern: 'remboursement', account: '401000', conf: 40, why: 'Remboursement : nature exacte à déterminer', alternatives: ['411000', '467000'] }
@@ -1786,7 +1820,7 @@ const Acc = {
     return r === 0 ? 0 : (n < 0 ? -r : r);
   },
   TYPES: [
-    ['facture_achat', "Facture d'achat"], ['facture_vente', 'Facture de vente'], ['avoir', 'Avoir'],
+    ['facture_achat', "Facture d'achat"], ['ticket_caisse', 'Ticket de caisse'], ['facture_vente', 'Facture de vente'], ['avoir', 'Avoir'],
     ['releve_bancaire', 'Relevé bancaire'], ['bulletin_salaire', 'Bulletin de salaire'],
     ['bilan', 'Bilan comptable'], ['compte_resultat', 'Compte de résultat'], ['devis', 'Devis'],
     ['bon_commande', 'Bon de commande'], ['pret_echeancier', 'Plan de remboursement de prêt'],
@@ -1799,9 +1833,13 @@ const Acc = {
   _finishControls(controls) { for (const c of controls) if (!c.status) c.status = c.ok ? 'conforme' : 'ecart'; return controls; },
   parseAmount(v) {
     if (v == null) return null;
-    let s = String(v).trim().replace(/\s|€|EUR/gi, '').replace(/\(([^)]+)\)/, '-$1');
+    let s = String(v).trim().replace(/\s|€|EUR|MUR|Rs\.?/gi, '').replace(/\(([^)]+)\)/, '-$1');
     if (!s) return null;
-    if (/,/.test(s) && /\./.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(',', '.');
+    if (/,/.test(s) && /\./.test(s)) {
+      // Les deux séparateurs : le DERNIER est le séparateur décimal (« 1.234,56 » français, « 1,234.56 » anglo-mauricien).
+      if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/,/g, '');
+    } else if ((s.match(/,/g) || []).length > 1 && !/\./.test(s)) s = s.replace(/,/g, '');
+    else s = s.replace(',', '.');
     const n = Number(s);
     return Number.isFinite(n) ? n : null;
   },
@@ -1824,11 +1862,15 @@ const Acc = {
       ['facture_vente', ['facture de vente', 'client :', 'facturé à']]
     ];
     let best = { type: 'autre_comptable', score: 0 };
+    // Ticket de caisse : « Total N articles », ligne de caisse / ticket, tableau de TVA par code.
+    if (/total\s+\d+\s+articles?/.test(t) && /\b(?:caisse|ticket)\b/.test(t)) return { type: 'ticket_caisse', label: 'Ticket de caisse', score: 6, confidence: 80, proposed: true };
     for (const [type, words] of rules) {
       let s = 0; for (const w of words) if (t.includes(w)) s += w.length > 8 ? 2 : 1;
       if (s > best.score) best = { type, score: s };
     }
     if (/facture/.test(t) && best.score === 0) best = { type: 'facture_achat', score: 1 };
+    if (best.score === 0 && /\b(?:tax\s+)?invoice\b/.test(t)) best = { type: 'facture_achat', score: 1 };
+    if (best.score <= 1 && /\b(?:bank\s+statement|opening\s+balance|closing\s+balance)\b/.test(t)) best = { type: 'releve_bancaire', score: 3 };
     const label = (Acc.TYPES.find(x => x[0] === best.type) || [])[1] || 'Autre état comptable';
     return { type: best.type, label, confidence: best.score >= 3 ? 85 : best.score >= 1 ? 55 : 25, proposed: true };
   },
@@ -1861,32 +1903,67 @@ const Acc = {
     const cls = Acc.classifyType(t);
     const isAvoir = cls.type === 'avoir' || /\bavoir\b/i.test(t);
     // émetteur : uniquement si libellé explicite (correction C-03 : jamais la 1re/dernière ligne)
-    const supplier = labeled(/(?:fournisseur|émetteur|emetteur|émettrice|de la part de)\s*[:\-]\s*(.+)$/i)
+    const isTicket = cls.type === 'ticket_caisse';
+    // Émetteur : libellé explicite d'abord. À défaut (factures de grossiste, tickets), suggestion issue de la
+    // GÉOMÉTRIE : premier bloc de texte en haut à gauche de la page 1, signalée « à vérifier » (jamais certaine).
+    let supplierGuess = false;
+    let supplier = labeled(/(?:fournisseur|émetteur|emetteur|émettrice|de la part de|supplier|seller|vendor|issued by)\s*[:\-]\s*(.+)$/i)
       || labeled(/(?:société|entreprise)\s+émettrice\s*[:\-]\s*(.+)$/i);
-    const address = supplier ? (lines[lines.findIndex(l => l.includes(supplier.slice(0, 12))) + 1] || '') : '';
-    const sirenM = t.match(/\bsiren\s*:?\s*(\d[\d ]{8,12})/i);
+    if (!supplier) {
+      const bad = /facture|page|date|t[ée]l|n[°º]|ticket|caisse|client|^\W*$|siret|tva|www|http|@/i;
+      if (isTicket) {
+        const l0 = lines.find(l => /[A-Za-zÀ-ÿ]{3}/.test(l) && !/^[*\-=_\s]+$/.test(l) && !/^— Page/.test(l));
+        if (l0) { supplier = l0.replace(/^[*\s]+|[*\s]+$/g, '').slice(0, 60); supplierGuess = true; }
+      } else if (Array.isArray(pagesWords) && pagesWords[0] && pagesWords[0].length) {
+        const rowsP = Acc.positionRows([pagesWords[0]]).slice(0, 8);
+        for (const r of rowsP) {
+          const clusters = []; let cl = null;
+          for (const c of r.cells) { if (cl && c.x - cl.end < 0.05) { cl.t += ' ' + c.t; cl.end = c.x + c.w; } else { cl = { t: c.t, x: c.x, end: c.x + c.w }; clusters.push(cl); } }
+          const first = clusters[0]; if (!first || first.x > 0.3) continue;
+          const txt = first.t.replace(/[\u2460-\u2473\u24EA]/g, '').replace(/\s{2,}/g, ' ').trim();
+          if (txt.length >= 3 && txt.length <= 45 && /[A-Za-zÀ-ÿ]{3}/.test(txt) && !bad.test(txt) && !/\d{4,}/.test(txt)) { supplier = txt; supplierGuess = true; break; }
+        }
+      }
+    }
+    const address = (supplier && !supplierGuess) ? (lines[lines.findIndex(l => l.includes(supplier.slice(0, 12))) + 1] || '') : '';
+    const sirenM = t.match(/\bsiren\s*:?\s*(\d[\d ]{8,12})/i) || t.match(/\bBRN\s*[:#]?\s*([A-Z]\d{8,10})\b/);
     const siretM = t.match(/\bsiret\s*:?\s*(\d[\d ]{12,17})/i);
     const cleanId = (s) => s ? s.replace(/\s/g, '') : '';
-    const numLabeled = labeled(/(?:facture|avoir|devis|commande)\s*(?:n[°o]?|numéro|numero|réf\.?|ref\.?)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/]{2,24})/i)
-      || labeled(/n[°o]\s*(?:de\s*)?(?:facture|avoir|document)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/]{2,24})/i);
+    const numLabeled = labeled(/(?:facture|avoir|devis|commande)\s*(?:n[°ºo]?|numéro|numero|réf\.?|ref\.?)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/]{2,24})/i)
+      || labeled(/n[°º]\s*(?:de\s*)?(?:facture|avoir|document)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9()\-\/]{2,30})/i)
+      || labeled(/\b(?:tax\s+)?invoice\s*(?:no\.?|number|#)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9()\-\/]{1,30})/i);
     const numPattern = (t.match(/\b(?:FAC|FACT|AV|F|INV)[-\/]?\d{2,4}[-\/][A-Z0-9][A-Z0-9\-\/]{1,20}\b/i) || [''])[0];
-    const issueDate = labeled(/(?:date\s*d['’]?(?:émission|emission|facturation)|date\s*de\s*facture|date)\s*[:\-]\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i);
+    const FRM = { janvier: 1, février: 2, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, août: 8, aout: 8, septembre: 9, octobre: 10, novembre: 11, décembre: 12, decembre: 12, january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
+    const textDate = (() => { const m = t.match(/\b(\d{1,2})\s+(janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b/i); return m ? String(m[1]).padStart(2, '0') + '/' + String(FRM[m[2].toLowerCase()]).padStart(2, '0') + '/' + m[3] : ''; })();
+    const issueDate = labeled(/(?:date\s*d['’]?(?:émission|emission|facturation)|date\s*de\s*facture|date\s*facture|date)\s*[:\-]\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i)
+      || labeled(/(?:invoice\s*date|date\s*of\s*issue|issue\s*date)\s*[:\-]?\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i)
+      || (isTicket ? (textDate || labeled(/\b(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})\b/)) : '');
     // échéance : libellé explicite uniquement (correction C-04)
-    const dueDate = labeled(/(?:échéance|echeance|à régler avant|payable avant|date\s*d['’]?échéance)\s*[:\-]?\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i);
+    const dueDate = labeled(/(?:échéance|echeance|à régler avant|payable avant|date\s*d['’]?échéance|due\s*date|payment\s*due)\s*[:\-]?\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i);
     const orderRef = labeled(/(?:référence\s*(?:de\s*)?commande|bon de commande|commande\s*n[°o]?|référence client|votre référence)\s*[:#\-]?\s*([A-Z0-9\-\/]{3,30})/i);
     const paymentTerms = labeled(/(?:conditions\s*de\s*(?:règlement|paiement)|règlement\s*[:\-]|paiement\s*(?:à|a)\s*(\d+\s*jours?.*))$/i)
       || labeled(/(paiement\s*à\s*\d+\s*jours?.*)$/i);
-    const totalHT = money(/total\s*(?:ht|hors\s*taxe)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
-    const totalTTC = money(/total\s*(?:ttc|à\s*payer|a\s*payer)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i)
+    const enAmt = '(-?\\d{1,3}(?:[, ]\\d{3})*\\.\\d{2}|-?\\d+\\.\\d{2})';
+    const moneyEn = (re) => { const m = t.match(new RegExp(re.replace('AMT', enAmt), 'i')); return m ? Acc.parseAmount(m[1]) : null; };
+    const totalHT = moneyEn('(?:sub-?total|total\\s*(?:excl\\.?|excluding|before|ex\\.?)\\s*vat|net\\s*amount)[^-\\d\\n]*AMT') ?? money(/total\s*(?:ht|h\.t\.?|hors\s*taxe)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i) ?? money(/montant\s*hors\s*t\.?v\.?a\.?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
+    const totalTTC = moneyEn('(?:total\\s*(?:incl\\.?|including)\\s*vat|grand\\s*total|total\\s*(?:amount\\s*)?due|amount\\s*due|invoice\\s*total)[^-\\d\\n]*AMT') ?? money(/total\s*(?:ttc|à\s*payer|a\s*payer)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i)
+      ?? (isTicket ? money(/total\s+\d+\s+articles?\s+(-?\d+(?:[.,]\d{2}))/i) : null)
       ?? money(/net\s*à\s*payer[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
     const deposit = money(/(?:acompte|arrhes)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
     // TVA : tous les taux et montants (correction C-01)
     const vatMap = new Map();
     const vatRes = [/(?:tva|TVA)\s*(?:à|a)?\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*[:\-]?\s*(-?[\d ]+(?:[.,]\d{2})?)/g,
                     /(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*[:\-]?\s*(-?[\d ]+(?:[.,]\d{2})?)\s*(?:€|EUR)?\s*(?:de\s*)?tva/gi];
+    // Tableau de TVA par lettre de taux (grossiste) : « B = 5,50%  7,09  136,05 » => taux, TVA, TTC
+    for (const m of t.matchAll(/\b[A-Z]\s*=\s*(\d{1,2}[.,]\d{1,2})\s*%\s+(\d[\d ]*[.,]\d{2})\s+(\d[\d ]*[.,]\d{2})/g)) { const rate = Acc.parseAmount(m[1]), amt = Acc.parseAmount(m[2]); if (rate != null && amt != null && !vatMap.has(rate)) vatMap.set(rate, amt); }
+    // Tableau de TVA des tickets : « 3  20%00   7.29   1.46   8.75 » => code, taux, HT, TVA, TTC
+    const ticketHT = [];
+    if (isTicket) for (const m of t.matchAll(/^\s*(\d)\s+(\d{1,2})%(\d{2})\s+(\d+[.,]\d{2})\s+(\d+[.,]\d{2})\s+(\d+[.,]\d{2})\s*$/gm)) { const rate = Number(m[2] + '.' + m[3]), ht = Acc.parseAmount(m[4]), tva = Acc.parseAmount(m[5]), ttc = Acc.parseAmount(m[6]); if (!vatMap.has(rate)) { vatMap.set(rate, tva); ticketHT.push({ code: m[1], rate, ht, tva, ttc }); } }
+    // « VAT 15% : Rs 1,234.56 » (factures mauriciennes, montants à virgule des milliers)
+    for (const m of t.matchAll(/\bVAT\s*(?:@|at)?\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*[:\-]?\s*(?:Rs\.?|MUR)?\s*(-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2})/gi)) { const rate = Number(m[1]), amt = Acc.parseAmount(m[2]); if (amt != null && rate > 0 && !vatMap.has(rate)) vatMap.set(rate, amt); }
     for (const re of vatRes) { let m; while ((m = re.exec(t))) { const rate = Acc.parseAmount(m[1]); const amt = Acc.parseAmount(m[2]); if (rate != null && amt != null && rate > 0 && rate <= 30 && !vatMap.has(rate)) vatMap.set(rate, amt); } }
     const vat = [...vatMap.entries()].map(([rate, amount]) => ({ rate, amount }));
-    const vatTotal = vat.length ? vat.reduce((s, v) => s + v.amount, 0) : money(/(?:montant\s*)?tva\s*(?:\d+[.,]?\d*\s*%)?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
+    const vatTotal = vat.length ? vat.reduce((s, v) => s + v.amount, 0) : moneyEn('(?:total\\s*vat|vat\\s*amount)[^-\\d\\n]*AMT') ?? money(/(?:montant\s*)?tva\s*(?:\d+[.,]?\d*\s*%)?[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
     // lignes d'articles : « description  qté x PU  [=] total » (correction C-01)
     const items = [];
     for (const l of lines) {
@@ -1896,10 +1973,20 @@ const Acc = {
         if (qty != null && pu != null && amt != null) items.push({ description: m[1].trim(), qty, unitPrice: pu, discount: null, vatRate: m[5] ? Acc.parseAmount(m[5]) : null, amount: amt, confidence: 70 });
       }
     }
-    const currency = /€|EUR/.test(t) ? 'EUR' : (/\$|USD/.test(t) ? 'USD' : '');
+    const codeRate = new Map(ticketHT.map(x => [x.code, x.rate]));
+    if (isTicket) {
+      for (const l of lines) {
+        const m = l.match(/^([A-Za-zÀ-ÿ0-9(][^\n]{1,60}?)\s+(\d+[.,]\d{2})\s+(\d)$/);
+        if (!m || /^(total|bon d['’]achat|amex|cb|esp|carte|visa|mastercard|code)\b/i.test(m[1])) continue;
+        const amt = Acc.parseAmount(m[2]); if (amt == null || !codeRate.has(m[3])) continue;
+        items.push({ description: m[1].replace(/,{2,}/g, ' ').trim(), qty: 1, unitPrice: amt, discount: null, vatRate: codeRate.get(m[3]), amount: amt, confidence: 75, ttc: true });
+      }
+    }
+    const currency = /€|EUR/.test(t) ? 'EUR' : (/\bMUR\b|\bRs\b/.test(t) ? 'MUR' : (/\$|USD/.test(t) ? 'USD' : ''));
+    const totalHTv = totalHT != null ? totalHT : (ticketHT.length ? Acc.r2(ticketHT.reduce((s, x) => s + x.ht, 0)) : null);
     const fields = {
       docType: F(isAvoir ? 'Avoir' : cls.label, cls.confidence),
-      supplier: F(supplier, supplier ? 90 : 0),
+      supplier: Object.assign(F(supplier, supplier ? (supplierGuess ? 50 : 90) : 0), supplierGuess && supplier ? { status: 'a-verifier' } : {}),
       address: F(address && /\d/.test(address) ? address : '', address ? 45 : 0),
       siren: F(cleanId(sirenM && sirenM[1]) || (cleanId(siretM && siretM[1]).length === 14 ? cleanId(siretM[1]).slice(0, 9) : ''), 88),
       siret: F(cleanId(siretM && siretM[1]), 88),
@@ -1910,22 +1997,22 @@ const Acc = {
       orderRef: F(orderRef, orderRef ? 85 : 0),
       paymentTerms: F(paymentTerms, paymentTerms ? 70 : 0),
       deposit: F(deposit != null ? String(deposit) : '', 75),
-      totalHT: F(totalHT != null ? String(totalHT) : '', 85),
+      totalHT: F(totalHTv != null ? String(totalHTv) : '', 85),
       vatAmount: F(vatTotal != null ? String(Acc.r2(vatTotal)) : '', 80),
       totalTTC: F(totalTTC != null ? String(totalTTC) : '', 85),
       currency: F(currency, currency ? 80 : 0)
     };
     // contrôles de cohérence (valeurs reconnues uniquement, jamais recalculées à la place)
     const controls = [];
-    if (totalHT != null && totalTTC != null && vatTotal != null) {
-      const calc = Acc.r2((totalHT + vatTotal));
+    if (totalHTv != null && totalTTC != null && vatTotal != null) {
+      const calc = Acc.r2((totalHTv + vatTotal));
       const okCtl = Math.abs(calc - totalTTC) <= Math.max(0.05, Math.abs(totalTTC) * 0.005);
-      controls.push({ label: 'HT + TVA = TTC', status: okCtl ? 'conforme' : 'ecart', ok: okCtl, detail: `Reconnu : ${totalHT} + ${Acc.r2(vatTotal)} = ${calc} · TTC reconnu : ${totalTTC}`, recalculated: calc });
+      controls.push({ label: 'HT + TVA = TTC', status: okCtl ? 'conforme' : 'ecart', ok: okCtl, detail: `Reconnu : ${totalHTv} + ${Acc.r2(vatTotal)} = ${calc} · TTC reconnu : ${totalTTC}`, recalculated: calc });
     }
-    if (totalHT == null || totalTTC == null || vatTotal == null) controls.push(Acc.ctl('HT + TVA = TTC', 'impossible', `Données indispensables manquantes (HT : ${totalHT == null ? 'non reconnu' : totalHT} · TVA : ${vatTotal == null ? 'non reconnue' : vatTotal} · TTC : ${totalTTC == null ? 'non reconnu' : totalTTC}) : aucune comparaison effectuée, aucune TVA inventée.`));
-    if (items.length && totalHT != null) {
+    if (totalHTv == null || totalTTC == null || vatTotal == null) controls.push(Acc.ctl('HT + TVA = TTC', 'impossible', `Données indispensables manquantes (HT : ${totalHTv == null ? 'non reconnu' : totalHTv} · TVA : ${vatTotal == null ? 'non reconnue' : vatTotal} · TTC : ${totalTTC == null ? 'non reconnu' : totalTTC}) : aucune comparaison effectuée, aucune TVA inventée.`));
+    if (items.length && totalHTv != null && !isTicket) {
       const sum = Acc.r2(items.reduce((s, i) => s + i.amount, 0));
-      controls.push({ label: 'Somme des lignes = Total HT', ok: Math.abs(sum - totalHT) <= Math.max(0.05, Math.abs(totalHT) * 0.01), detail: `Lignes : ${sum} · HT reconnu : ${totalHT}`, recalculated: sum });
+      controls.push({ label: 'Somme des lignes = Total HT', ok: Math.abs(sum - totalHTv) <= Math.max(0.05, Math.abs(totalHTv) * 0.01), detail: `Lignes : ${sum} · HT reconnu : ${totalHTv}`, recalculated: sum });
     }
     if (isAvoir && totalTTC != null && totalTTC > 0) controls.push({ label: 'Avoir à montants positifs', ok: false, detail: 'Un avoir comporte habituellement des montants négatifs : à vérifier, aucune correction automatique appliquée.', recalculated: null });
     // V2.15 : règles de TVA paramétrables — en cas de doute, validation humaine, jamais de décision fiscale automatique.
@@ -1934,9 +2021,16 @@ const Acc = {
       const odd = vat.filter(v => !allowedRates.includes(v.rate));
       if (odd.length) controls.push(Acc.ctl('Taux de TVA hors liste paramétrée', 'a-controler', 'Taux reconnu(s) : ' + odd.map(v => v.rate + ' %').join(', ') + ' — liste admise du dossier : ' + allowedRates.join(', ') + '. Régime et déductibilité à valider par le comptable ; aucune correction automatique.'));
       const sumRates = Acc.r2(vat.reduce((s, v) => s + v.amount, 0));
-      if (totalHT != null && vatTotal != null) controls.push(Acc.ctl('Ventilation TVA par taux', Math.abs(sumRates - Acc.r2(vatTotal)) <= 0.05 ? 'conforme' : 'ecart', 'Somme des TVA par taux : ' + sumRates + ' · TVA totale reconnue : ' + Acc.r2(vatTotal) + ' (' + vat.map(v => v.rate + ' %').join(' + ') + ')'));
+      if (totalHTv != null && vatTotal != null) controls.push(Acc.ctl('Ventilation TVA par taux', Math.abs(sumRates - Acc.r2(vatTotal)) <= 0.05 ? 'conforme' : 'ecart', 'Somme des TVA par taux : ' + sumRates + ' · TVA totale reconnue : ' + Acc.r2(vatTotal) + ' (' + vat.map(v => v.rate + ' %').join(' + ') + ')'));
     }
-    if (!vat.length && totalHT != null && totalTTC != null && Math.abs(totalHT - totalTTC) <= 0.01) controls.push(Acc.ctl('Facture sans TVA', 'a-controler', 'HT = TTC et aucune TVA reconnue : facture possiblement sans TVA (franchise, exonération, autoliquidation). Traitement fiscal à valider par le comptable — aucune TVA inventée.'));
+    if (!vat.length && totalHTv != null && totalTTC != null && Math.abs(totalHTv - totalTTC) <= 0.01) controls.push(Acc.ctl('Facture sans TVA', 'a-controler', 'HT = TTC et aucune TVA reconnue : facture possiblement sans TVA (franchise, exonération, autoliquidation). Traitement fiscal à valider par le comptable — aucune TVA inventée.'));
+    if (isTicket) {
+      if (items.length && totalTTC != null) { const s = Acc.r2(items.reduce((x, i) => x + i.amount, 0)); controls.push(Acc.ctl('Somme des articles = total TTC', Math.abs(s - totalTTC) <= 0.05 ? 'conforme' : 'ecart', 'Articles reconnus : ' + items.length + ' · somme ' + s + ' · total TTC reconnu : ' + totalTTC)); }
+      for (const x of ticketHT) controls.push(Acc.ctl('Code TVA ' + x.code + ' (' + x.rate + ' %) : HT + TVA = TTC', Math.abs(Acc.r2(x.ht + x.tva) - x.ttc) <= 0.02 ? 'conforme' : 'ecart', 'HT ' + x.ht + ' + TVA ' + x.tva + ' = ' + Acc.r2(x.ht + x.tva) + ' · TTC imprimé : ' + x.ttc));
+      // Règlements imprimés (bons d'achat, carte…) : leur somme doit égaler le total.
+      const pays = [...t.matchAll(/^\s*(?:bon d['’]achat|amex|cb|visa|mastercard|esp[èe]ces|carte[^\d\n]*)\s+(\d+[.,]\d{2})\s*$/gim)].map(m => Acc.parseAmount(m[1])).filter(v => v != null);
+      if (pays.length && totalTTC != null) { const sp = Acc.r2(pays.reduce((s, v) => s + v, 0)); controls.push(Acc.ctl('Somme des règlements = total TTC', Math.abs(sp - totalTTC) <= 0.05 ? 'conforme' : 'ecart', pays.length + ' règlement(s) : ' + sp + ' · total TTC : ' + totalTTC)); }
+    }
     Acc._finishControls(controls);
     return { docType: isAvoir ? 'avoir' : cls.type, proposedType: cls, fields, lines: items, vat, controls,
       disclaimer: 'Extraction locale à vérifier champ par champ. Les valeurs recalculées (contrôles) ne remplacent jamais les montants reconnus.' };
@@ -2130,7 +2224,7 @@ const Acc = {
     const lines = [];
     for (const w of ws) {
       const cy = w.y + (w.h || 0.02) / 2;
-      let line = lines.find(l => Math.abs(l.cy - cy) <= Math.max(0.012, (w.h || 0.02) * 0.8));
+      let line = lines.find(l => Math.abs(l.cy - cy) <= Math.max(0.006, (w.h || 0.02) * 0.6));
       if (!line) { line = { cy, words: [], y: w.y }; lines.push(line); }
       line.words.push(w);
     }
@@ -2167,7 +2261,7 @@ const Acc = {
     if (!rows.length) return null;
     const dateRe = /^\d{1,2}[\\/.\-]\d{1,2}/;
     const tx = [];
-    let anchors = null, cur = null;
+    let anchors = null, cur = null, ended = false; const meta = { opening: null, closing: null };
     const zonesOf = (a) => {
       const cols = Object.entries(a).sort((x, y) => x[1] - y[1]);
       return cols.map(([k, xc], i) => ({
@@ -2204,11 +2298,11 @@ const Acc = {
     };
     let lastPage = -1;
     for (const r of rows) {
-      if (r.page !== lastPage) { lastPage = r.page; }
+      if (r.page !== lastPage) { lastPage = r.page; ended = false; }
       const low = r.text.toLowerCase();
       if (/débit|debit/.test(low) && /crédit|credit/.test(low)) {
         const a = {};
-        for (const c of r.cells) { const lt = c.t.toLowerCase(); if (/débit|debit/.test(lt)) a.debit = c.xc; if (/crédit|credit/.test(lt)) a.credit = c.xc; if (/solde/.test(lt)) a.balance = c.xc; }
+        for (const c of r.cells) { const lt = c.t.toLowerCase(); if (a.debit == null && /^(?:débit|debit)s?$/.test(lt.replace(/[^a-zéû]/g, ''))) a.debit = c.xc; if (a.credit == null && /^(?:crédit|credit)s?$/.test(lt.replace(/[^a-zéû]/g, ''))) a.credit = c.xc; if (a.balance == null && /^(?:solde|balance)$/.test(lt.replace(/[^a-z]/g, ''))) a.balance = c.xc; }
         if (a.debit != null && a.credit != null) { anchors = a; continue; }
       }
       if (!anchors) continue;
@@ -2218,6 +2312,12 @@ const Acc = {
         // V2.22 — ne jamais transformer en opération : les lignes de solde BNP ('SOLDE C REDITEUR AU',
         // glyphes parfois espacés) et les pieds de page de pagination ('Page 1/4') à l'allure de date.
         const compactRow = r.text.toLowerCase().replace(/\s+/g, '');
+        // Relevés anglo-mauriciens : « Opening Balance » / « Closing Balance » portent le solde, ne sont pas des opérations,
+        // et ce qui suit « Closing Balance » (avis légal, pied de page) n'appartient à aucune opération.
+        const balCell = r.cells.slice().reverse().find(c => Acc._amountOf(c.t) != null && /[.,]\d{2}$/.test(c.t));
+        if (/^openingbalance|^balancebroughtforward/.test(compactRow)) { if (balCell && meta.opening == null) meta.opening = Acc._amountOf(balCell.t); cur = null; continue; }
+        if (/^closingbalance|^balancecarriedforward/.test(compactRow)) { if (balCell) meta.closing = Acc._amountOf(balCell.t); cur = null; ended = true; continue; }
+        if (ended) continue;
         if (/totaldesop[eé]rations|nouveausolde|anciensolde|soldecrediteurau|soldedebiteurau|page\d{1,3}\/\d{1,3}/.test(compactRow)) { cur = null; continue; }
         // V2.22 — une ligne sans date ne peut pas se rattacher à une opération d'une AUTRE page :
         // les en-têtes de page (banque, titre, colonnes) ne doivent pas pollir le dernier libellé.
@@ -2249,6 +2349,7 @@ const Acc = {
       cur.label = labelCells.join(' ').trim() || Acc.NR;
     }
     for (const x of tx) if (!x.label) x.label = Acc.NR;
+    if (tx.length) tx.meta = meta;
     return tx.length ? tx : null;
   },
   financialFromPositions(pagesWords) {
@@ -2361,14 +2462,24 @@ const Acc = {
     const F = (value, confidence) => ({ value: value == null || value === '' ? Acc.NR : value, confidence: value == null || value === '' ? 0 : confidence, page: 0, zone: value ? Acc.findZone(pagesWords, value) : null, status: value ? 'reconnu' : 'non-reconnu' });
     const labeled = (re) => { for (const l of lines) { const m = l.match(re); if (m && m[1]) return m[1].trim(); } return ''; };
     const moneyAfter = (re) => { const m = t.match(re); return m ? Acc.parseAmount(m[1]) : null; };
-    const ibanM = t.match(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?\d{1,3})?\b/);
-    const iban = ibanM ? ibanM[0].replace(/\s/g, '') : '';
-    const opening0 = moneyAfter(/solde\s*(?:initial|précédent|precedent|d['’]ouverture|de départ)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
-    const closing0 = moneyAfter(/(?:nouveau\s*solde|solde\s*final|solde\s*(?:au|de clôture|de cloture))[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i);
-    const currency = /€|EUR/.test(t) ? 'EUR' : (/\$|USD/.test(t) ? 'USD' : '');
+    // IBAN : d'abord un candidat dont la clé de contrôle (mod 97) est valide — tous pays, y compris
+    // l'IBAN mauricien de 30 caractères — puis, à défaut, l'ancienne détection par forme.
+    const ibanValid = (() => {
+      const mod97 = (s) => { const r = s.slice(4) + s.slice(0, 4); let rem = 0; for (const ch of r) { const v = /\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55); for (const d of v) rem = (rem * 10 + +d) % 97; } return rem; };
+      for (const m of t.matchAll(/\b[A-Z]{2}\d{2}[A-Z0-9 ]{11,34}\b/g)) {
+        const cand = m[0].replace(/\s/g, '');
+        for (let len = Math.min(34, cand.length); len >= 15; len--) { const c = cand.slice(0, len); if (mod97(c) === 1) return c; }
+      }
+      return '';
+    })();
+    const ibanM = ibanValid ? null : t.match(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?\d{1,3})?\b/);
+    const iban = ibanValid || (ibanM ? ibanM[0].replace(/\s/g, '') : '');
+    const opening0 = moneyAfter(/solde\s*(?:initial|précédent|precedent|d['’]ouverture|de départ)[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i) ?? moneyAfter(/opening\s+balance[^-\d\n]*(-?\d[\d,]*\.\d{2})/i);
+    const closing0 = moneyAfter(/(?:nouveau\s*solde|solde\s*final|solde\s*(?:au|de clôture|de cloture))[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i) ?? moneyAfter(/closing\s+balance[^-\d\n]*(-?\d[\d,]*\.\d{2})/i);
+    const currency = (t.match(/\bcurrency\s*[:\-]?\s*([A-Z]{3})\b/i) || [])[1]?.toUpperCase() || (/€|EUR/.test(t) ? 'EUR' : (/\bMUR\b|\bRs\b/.test(t) ? 'MUR' : (/\$|USD/.test(t) ? 'USD' : '')));
     const creditWords = /vir\s*reçu|vir\s*recu|crédit|credit|remise|salaire|remboursement|versement reçu|encaissement|d[ée]p[ôo]t|esp[èe]ces/i;
     const debitWords = /\bcb\b|carte|prlv|prélèvement|prelevement|vir\s*émis|vir\s*emis|paiement|retrait|chèque|cheque|frais|facture\s*n|loyer/i;
-    const amountRe = /-?\(?[\d]{1,3}(?:[ \u00a0\u202f][\d]{3})*(?:[.,]\d{2})\)?|-?\d+(?:[.,]\d{2})/g;
+    const amountRe = /-?\(?\d{1,3}(?:,\d{3})+\.\d{2}\)?|-?\(?[\d]{1,3}(?:[ \u00a0\u202f][\d]{3})*(?:[.,]\d{2})\)?|-?\d+(?:[.,]\d{2})/g;
     const lastAmountOfLine = (re) => { for (let li = 0; li < lines.length; li++) { if (!re.test(lines[li])) continue; for (const cand of [lines[li], lines[li + 1] || '']) { const clean = cand.replace(/\d{1,2}[.\/]\d{1,2}[.\/]\d{2,4}/g, ' '); const ms = [...clean.matchAll(amountRe)].map(m => Acc.parseAmount(m[0])).filter(x => x != null); if (ms.length) return ms[ms.length - 1]; } } return null; };
     // V2.22 — BNP et variantes : même libellé 'SOLDE CREDITEUR/DEBITEUR AU <date> <montant>' en
     // tête et en fin de relevé. Première occurrence = ouverture, dernière = clôture ; un solde
@@ -2412,8 +2523,9 @@ const Acc = {
       };
       return { open: amtAt(idxs[0]), close: amtAt(idxs[idxs.length - 1]) };
     })();
-    const opening = lastAmountOfLine(/ancien\s+solde|solde\s*(?:initial|précédent|precedent|d['’]ouverture|de départ)/i) ?? opening0 ?? bnpBal.open;
-    const closing = lastAmountOfLine(/nouveau\s+solde|solde\s*(?:final|de clôture|de cloture)/i) ?? closing0 ?? bnpBal.close;
+    const posMeta = (Acc.bankFromPositions(pagesWords) || {}).meta || {};
+    const opening = lastAmountOfLine(/ancien\s+solde|solde\s*(?:initial|précédent|precedent|d['’]ouverture|de départ)/i) ?? opening0 ?? bnpBal.open ?? (posMeta.opening ?? null);
+    const closing = lastAmountOfLine(/nouveau\s+solde|solde\s*(?:final|de clôture|de cloture)/i) ?? closing0 ?? bnpBal.close ?? (posMeta.closing ?? null);
     const printedTotals = (() => { for (const l of lines) { if (/total\s+des\s+op[eé]rations/i.test(l)) { const ms = [...l.matchAll(amountRe)].map(m => Acc.parseAmount(m[0])).filter(x => x != null); if (ms.length >= 2) return { debit: ms[ms.length - 2], credit: ms[ms.length - 1] }; } } return null; })();
     const transactions = [];
     // Regroupement préalable : une opération peut s'étaler sur plusieurs lignes
@@ -2519,13 +2631,13 @@ const Acc = {
     if (printedTotals) controls.push(Acc.ctl('Totaux imprimés du relevé vs opérations extraites', (Math.abs(sumD - printedTotals.debit) <= 0.05 && Math.abs(sumC - printedTotals.credit) <= 0.05) ? 'conforme' : 'ecart', 'Imprimé : débits ' + printedTotals.debit + ' · crédits ' + printedTotals.credit + ' — Extrait : débits ' + Acc.r2(sumD) + ' · crédits ' + Acc.r2(sumC) + (Math.abs(sumD - printedTotals.debit) > 0.05 || Math.abs(sumC - printedTotals.credit) > 0.05 ? ' : des opérations manquent ou des montants/sens sont erronés.' : '')));
     if (duplicates.length) controls.push({ label: 'Doublons potentiels', ok: false, detail: duplicates.length + ' opération(s) avec même date, libellé et montant : signalées, jamais supprimées automatiquement.', recalculated: null });
     if (unknown) controls.push({ label: 'Opérations à vérifier', ok: false, detail: unknown + ' opération(s) sans sens (débit/crédit) déterminé : à classer manuellement.', recalculated: null });
-    const acctNum = (t.match(/compte\s*(?:courant\s*)?n°\s*(\d[\d ]{5,}\d)/i) || [])[1] || '';
+    const acctNum = (t.match(/compte\s*(?:courant\s*)?n°\s*(\d[\d ]{5,}\d)/i) || t.match(/account\s*number\s*[:\-]?\s*(\d{6,})/i) || [])[1] || '';
     const holderLine = lines.find(l => /compte\s+courant/i.test(l) && / - /.test(l));
-    const knownBank = (t.match(/(Crédit Agricole|Credit Agricole|BNP Paribas|Société Générale|Societe Generale|Banque Populaire|Caisse d['’]Epargne|Crédit Mutuel|Credit Mutuel|La Banque Postale|LCL|Qonto|Boursorama)/i) || [])[1] || '';
+    const knownBank = (t.match(/(Crédit Agricole|Credit Agricole|BNP Paribas|Société Générale|Societe Generale|Banque Populaire|Caisse d['’]Epargne|Crédit Mutuel|Credit Mutuel|La Banque Postale|LCL|Qonto|Boursorama|The Mauritius Commercial Bank|Mauritius Commercial Bank|MauBank|SBM Bank|Absa Bank|Bank One|Standard Bank|HSBC|Barclays)/i) || [])[1] || '';
     const fields = {
       bank: F(knownBank || labeled(/(?:banque|établissement|etablissement)\s*[:\-]\s*(.+)$/i), 75),
-      holder: F(labeled(/(?:titulaire|nom du compte|compte de)\s*[:\-]\s*(.+)$/i), 75),
-      iban: F(iban, 90), bic: F(labeled(/\b(?:bic|swift)\s*[:\-]?\s*([A-Z]{6}[A-Z0-9]{2,5})/i), 85),
+      holder: F(labeled(/(?:titulaire|nom du compte|compte de)\s*[:\-]\s*(.+)$/i) || ((lines.slice(0, 15).find(l => /^(?:MR|MRS|MS|MISS|DR|M\.|MME)\s+[A-ZÀ-Ý'-]+(?![a-zà-ÿ])(?:\s+[A-ZÀ-Ý'-]+(?![a-zà-ÿ])){1,5}/.test(l) && !/\d{2}[\/.]\d{2}/.test(l.slice(0, 12))) || '').match(/^(?:MR|MRS|MS|MISS|DR|M\.|MME)\s+[A-ZÀ-Ý'-]+(?![a-zà-ÿ])(?:\s+[A-ZÀ-Ý'-]+(?![a-zà-ÿ])){1,5}/) || [''])[0], 70),
+      iban: F(iban, 90), bic: F(labeled(/\b(?:bic|swift(?:\s*code)?)\s*[:\-]?\s*([A-Z]{6}[A-Z0-9]{2,5})/i), 85),
       openingBalance: F(opening != null ? String(opening) : '', 85), closingBalance: F(closing != null ? String(closing) : '', 85),
       currency: F(currency, 80),
       accountNumber: F(acctNum.replace(/\s/g, ''), 85),
@@ -2915,6 +3027,26 @@ function settingLangs() {
     toast('Langues OCR mises à jour', 'ok');
   }));
 }
+/* ---- Profil pays : France (PCG, TVA FR) ou Maurice (codes libres, VAT 15 %) -------------------------- */
+function settingCountry() {
+  const cur = Settings.get('country') || 'FR';
+  const opt = (k, l, d) => `<button data-country="${k}"><svg class="ico"><use href="#i-text"/></svg>
+      <span class="grow"><b>${l}</b><br><span class="tiny muted">${d}</span></span>${cur === k ? '<span class="tag ok">actif</span>' : ''}</button>`;
+  const s = openSheet({
+    title: 'Pays et fiscalité',
+    sub: 'Choisit les valeurs PAR DÉFAUT du dossier (taux de TVA, comptes proposés, règles bancaires). Ce que vous avez déjà enregistré n’est jamais écrasé.',
+    body: `<div class="sheet-list">
+      ${opt('FR', 'France', 'Plan comptable général (PCG), TVA 20 / 10 / 5,5 / 2,1 / 0 %.')}
+      ${opt('MU', 'Maurice', 'Aucun plan comptable imposé : courte liste de codes libres modifiables, VAT 15 % (0 % taux zéro), devise MUR.')}
+    </div>
+    <div class="banner info" style="margin-top:12px">${ICON('i-info', 'ico sm')}<span>À Maurice, le plan de comptes est libre : les codes fournis ne sont qu’un point de départ à adapter avec votre comptable (IFRS pour PME, MRA pour la VAT). Aucune décision fiscale n’est prise automatiquement.</span></div>`,
+    actions: [{ label: 'Fermer', cls: 'ghost' }]
+  });
+  $$('[data-country]', s).forEach(b => b.addEventListener('click', async () => {
+    Settings.set('country', b.dataset.country); closeSheet(); await render(); toast('Pays mis à jour : ' + (b.dataset.country === 'MU' ? 'Maurice' : 'France'), 'ok');
+  }));
+}
+
 /* ---- OCR renforcé (PaddleOCR) : choix du moteur, installation du pack ---------------------------- */
 async function settingOcrEngine() {
   const mo = (n) => (n / 1048576).toFixed(0) + ' Mo';
@@ -3251,6 +3383,7 @@ Object.assign(Actions, {
   /* paramètres */
   'set-langs': () => settingLangs(),
   'set-ocr-engine': () => settingOcrEngine(),
+  'set-country': () => settingCountry(),
   'ocr-pack-install': async () => {
     const box = $('#packProgress'); const btn = $('[data-act="ocr-pack-install"]'); if (btn) btn.disabled = true;
     try {

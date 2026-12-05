@@ -36,6 +36,7 @@ SUITES=(
   e2e-v27
   e2e-v225-securite
   e2e-v226-ocr-hybride
+  e2e-v227-documents-maurice
 )
 
 FAIL=0

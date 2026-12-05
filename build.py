@@ -21,6 +21,14 @@ ui = (R/'src/ui.js').read_text(encoding='utf-8')
 sw = (R/'src/sw.js').read_text(encoding='utf-8').replace('__APP_VERSION__', VERSION)
 shell = (R/'src/shell.html').read_text(encoding='utf-8')
 
+import re
+def _no_preload(js):
+    # Le préchargeur d'images de Chromium analyse parfois le texte d'un script inline comme du HTML
+    # (selon la découpe réseau) et requête « /${src} ». On écrit « src » en \x73rc dans les gabarits <img> :
+    # la valeur JS est identique, mais le balayeur ne voit plus d'attribut src.
+    return re.sub(r'(<img\b[^>`]*?)\bsrc=(["\']?\$\{)', lambda m: m.group(1) + '\\x73rc=' + m.group(2), js)
+core, vision, app, views, ui = (_no_preload(s) for s in (core, vision, app, views, ui))
+
 def inline_hash(src):
     # Le navigateur hache exactement le texte entre <script> et </script>.
     return "'sha256-" + b64('sha256', ('\n' + src + '\n').encode('utf-8')) + "'"
