@@ -37,7 +37,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   // Ne supprimer QUE les caches ScanPro AI (l'origine GitHub Pages peut héberger d'autres applications).
   e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k.startsWith('scanpro-ai-') && k !== CACHE && k !== 'scanpro-ai-meta').map(k => caches.delete(k)))).then(() => self.clients.claim()));
+    Promise.all(keys.filter(k => k.startsWith('scanpro-ai-') && k !== CACHE && k !== 'scanpro-ai-meta' && k !== 'scanpro-ai-paddle-v1').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
@@ -45,6 +45,13 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+
+  // Pack OCR renforcé (PaddleOCR, ≈ 52 Mo) : cache dédié qui survit aux mises à jour de l'application.
+  // Jamais mis en cache automatiquement ici : seul l'utilisateur l'installe (Paramètres > OCR renforcé).
+  if (url.pathname.includes('/vendor/paddle/')) {
+    e.respondWith(caches.open('scanpro-ai-paddle-v1').then(c => c.match(req, { ignoreSearch: true })).then(hit => hit || fetch(req)));
+    return;
+  }
 
   const isDoc = req.mode === 'navigate' ||
     url.pathname.endsWith('/') || url.pathname.endsWith('.html');

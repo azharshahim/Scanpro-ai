@@ -35,6 +35,7 @@ SUITES=(
   e2e-v26
   e2e-v27
   e2e-v225-securite
+  e2e-v226-ocr-hybride
 )
 
 FAIL=0

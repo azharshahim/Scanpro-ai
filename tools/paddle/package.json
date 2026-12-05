@@ -1,0 +1,12 @@
+{
+  "name": "scanpro-paddle-pack",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Outils de construction du pack OCR renforcé (PaddleOCR) — non utilisé par la CI ni par le runtime.",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@paddleocr/paddleocr-js": "0.4.2",
+    "onnxruntime-web": "1.22.0"
+  },
+  "devDependencies": { "esbuild": "0.25.0" }
+}

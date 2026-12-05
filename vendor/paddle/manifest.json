@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "engine": "PP-OCRv6_small",
+  "files": [
+    {
+      "path": "paddle-worker.js",
+      "size": 10891281,
+      "sha256": "c02cf36c645a4b26732664224a82b80d845a160097f1dffa4c8a4a9b51a4f15f"
+    },
+    {
+      "path": "ort/ort-wasm-simd-threaded.mjs",
+      "size": 20856,
+      "sha256": "30dd851d9c00622940500f71ddd2ff8820c5cb65270816080175b958705385a8"
+    },
+    {
+      "path": "ort/ort-wasm-simd-threaded.wasm",
+      "size": 11210254,
+      "sha256": "71aef04959c5c1b6de461b6538e2058e306610034a85aad2742d0c7fd4533fe4"
+    },
+    {
+      "path": "models/PP-OCRv6_small_det.tar",
+      "size": 9891840,
+      "sha256": "d218f6fbf0f1c23d2161bd6ac7f5eaa6104fa89955c09290497e31008e2618e4"
+    },
+    {
+      "path": "models/PP-OCRv6_small_rec.tar",
+      "size": 21319680,
+      "sha256": "d267ab077a44a0eedb1ea8f8c542d263f211de8e9d7a029bf9fcfff7e5a88fb1"
+    }
+  ]
+}

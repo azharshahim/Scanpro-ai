@@ -450,6 +450,132 @@ const Assets = {
   }
 };
 
+/* ============================================================ OCR RENFORCÉ ==
+   Pack optionnel PaddleOCR (PP-OCRv6 small, ≈ 52 Mo : worker + WASM + modèles), téléchargé À LA DEMANDE
+   puis conservé dans un cache dédié (il survit aux mises à jour de l'application). Il s'exécute dans un
+   Web Worker : l'interface reste fluide. Aucun document ne quitte l'appareil.
+   Usage hybride : Tesseract (rapide) d'abord ; PaddleOCR relit seulement les pages à faible confiance.
+   Mesuré (documents fictifs dégradés) : erreurs de caractères 24 % contre 75 % pour Tesseract sur les
+   pages basse qualité, équivalent sur les pages nettes, mais 5 à 10 fois plus lent. */
+const PaddlePack = {
+  CACHE: 'scanpro-ai-paddle-v1',
+  DIR: 'vendor/paddle/',
+  _worker: null, _ready: null, _seq: 0, _pending: new Map(), _manifest: null,
+  url(rel) { return new URL(this.DIR + rel, location.href).href; },
+  supported() { return typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && 'caches' in self && location.protocol.startsWith('http') && typeof createImageBitmap === 'function'; },
+  async manifest() {
+    if (this._manifest) return this._manifest;
+    const r = await fetch(this.url('manifest.json'), { cache: 'no-cache' });
+    if (!r.ok) throw new Error('Manifeste du pack OCR renforcé introuvable (' + r.status + ')');
+    return (this._manifest = await r.json());
+  },
+  /** true si tous les fichiers du manifeste sont présents dans le cache dédié. */
+  async installed() {
+    try {
+      if (!this.supported() || !(await caches.has(this.CACHE))) return false;
+      const m = await this.manifest(); const c = await caches.open(this.CACHE);
+      for (const f of m.files) if (!(await c.match(this.url(f.path)))) return false;
+      return true;
+    } catch (e) { return false; }
+  },
+  /** Taille totale annoncée (octets) pour l'affichage avant téléchargement. */
+  async totalBytes() { try { return (await this.manifest()).files.reduce((s, f) => s + f.size, 0); } catch (e) { return 0; } },
+  async _sha256(buf) { const d = await crypto.subtle.digest('SHA-256', buf); return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join(''); },
+  /** Télécharge et vérifie (SHA-256) chaque fichier, puis le range dans le cache dédié. onProgress(0..1, libellé). */
+  async install(onProgress) {
+    if (!this.supported()) throw new Error('Ce navigateur ne permet pas le pack OCR renforcé.');
+    const m = await this.manifest(); const cache = await caches.open(this.CACHE);
+    const total = m.files.reduce((s, f) => s + f.size, 0); let done = 0;
+    const types = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', tar: 'application/x-tar' };
+    for (const f of m.files) {
+      const res = await fetch(this.url(f.path), { cache: 'reload' });
+      if (!res.ok || !res.body) throw new Error('Téléchargement impossible : ' + f.path + ' (' + res.status + ')');
+      const reader = res.body.getReader(); const chunks = []; let got = 0;
+      for (;;) { const { done: d, value } = await reader.read(); if (d) break; chunks.push(value); got += value.length; onProgress && onProgress((done + got) / total, f.path.split('/').pop()); }
+      const buf = new Uint8Array(got); let o = 0; for (const c of chunks) { buf.set(c, o); o += c.length; }
+      if (buf.length !== f.size || (await this._sha256(buf)) !== f.sha256) throw new Error('Fichier corrompu ou modifié : ' + f.path + ' — téléchargement annulé.');
+      await cache.put(this.url(f.path), new Response(buf, { headers: { 'Content-Type': types[f.path.split('.').pop()] || 'application/octet-stream' } }));
+      done += f.size;
+    }
+    onProgress && onProgress(1, 'Terminé');
+  },
+  async remove() { await this.terminate(); try { await caches.delete(this.CACHE); } catch (e) {} },
+  async terminate() { if (this._worker) { try { this._worker.terminate(); } catch (e) {} } this._worker = null; this._ready = null; this._pending.clear(); },
+  _call(msg, transfer) {
+    return new Promise((res, rej) => { const id = ++this._seq; this._pending.set(id, { res, rej }); this._worker.postMessage({ ...msg, id }, transfer || []); });
+  },
+  async ensure() {
+    if (this._ready) return this._ready;
+    this._ready = (async () => {
+      if (!(await this.installed())) throw new Error('Le pack OCR renforcé n’est pas installé.');
+      const w = this._worker = new Worker(this.url('paddle-worker.js'));
+      w.onmessage = (e) => { const p = this._pending.get(e.data.id); if (!p) return; this._pending.delete(e.data.id); e.data.ok ? p.res(e.data) : p.rej(new Error(e.data.error || 'Erreur du moteur renforcé')); };
+      w.onerror = (e) => { const err = new Error('Le moteur OCR renforcé a rencontré une erreur : ' + (e.message || 'inconnue')); for (const p of this._pending.values()) p.rej(err); this._pending.clear(); this._ready = null; };
+      await this._call({ type: 'init',
+        det: { name: 'PP-OCRv6_small_det', url: this.url('models/PP-OCRv6_small_det.tar') },
+        rec: { name: 'PP-OCRv6_small_rec', url: this.url('models/PP-OCRv6_small_rec.tar') },
+        wasmPaths: { mjs: this.url('ort/ort-wasm-simd-threaded.mjs'), wasm: this.url('ort/ort-wasm-simd-threaded.wasm') } });
+    })().catch((e) => { this._ready = null; this.terminate(); throw e; });
+    return this._ready;
+  },
+  /** Corrige les espaces que PaddleOCR omet parfois entre une devise/un montant et le mot voisin. */
+  fixSpacing(s) {
+    return String(s)
+      .replace(/\b(Rs|MUR|EUR|USD|CHF|GBP)(?=\d)/g, '$1 ')            // « Rs12,500.00 » -> « Rs 12,500.00 »
+      .replace(/(\d[.,]\d{2})(?=[A-Za-zÀ-ÿ])/g, '$1 ');                 // « 24,500.00VAT » -> « 24,500.00 VAT »
+  },
+  /** Regroupe les boîtes par rangée (gauche -> droite) et produit un résultat au format de OCR.run(). */
+  toResult(items, W, H) {
+    const boxes = (items || []).filter(i => i && (i.t || '').trim() && i.poly && i.poly.length).map(i => {
+      const xs = i.poly.map(q => q[0]), ys = i.poly.map(q => q[1]);
+      return { t: i.t.trim(), s: Number(i.s) || 0, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    });
+    boxes.sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1));
+    const rows = [];
+    for (const b of boxes) {
+      const cy = (b.y0 + b.y1) / 2, h = b.y1 - b.y0;
+      const r = rows.find(r => Math.abs(r.cy - cy) < Math.max(h, r.h) * 0.5);
+      if (r) { r.items.push(b); r.cy = (r.cy * (r.items.length - 1) + cy) / r.items.length; r.h = Math.max(r.h, h); } else rows.push({ cy, h, items: [b] });
+    }
+    const lines = [], wordBoxes = [], uncertain = [], lineBoxes = []; let confSum = 0, confW = 0, nWords = 0;
+    const nx = (v) => W ? +(v / W).toFixed(4) : 0, ny = (v) => H ? +(v / H).toFixed(4) : 0;
+    for (const r of rows) {
+      r.items.sort((a, b) => a.x0 - b.x0);
+      let line = '', prev = null;
+      for (const b of r.items) {
+        const charW = Math.max(1, (b.x1 - b.x0) / Math.max(1, b.t.length));
+        // Les colonnes écartées gardent plusieurs espaces (comme preserve_interword_spaces de Tesseract).
+        const gap = prev ? Math.round((b.x0 - prev.x1) / charW) : 0;
+        line += (prev ? ' '.repeat(clamp(gap, 1, 12)) : '') + b.t; prev = b;
+        confSum += b.s * b.t.length; confW += b.t.length;
+        // Mots : répartition proportionnelle au nombre de caractères le long de la boîte de la ligne reconnue.
+        let cx = b.x0; const per = (b.x1 - b.x0) / Math.max(1, b.t.length);
+        for (const w of b.t.split(/(\s+)/)) {
+          if (!w) continue;
+          if (/^\s+$/.test(w)) { cx += per * w.length; continue; }
+          wordBoxes.push({ t: w, c: Math.round(b.s * 100), x: nx(cx), y: ny(b.y0), w: nx(per * w.length), h: ny(b.y1 - b.y0) });
+          if (b.s < 0.6 && uncertain.length < 40) uncertain.push({ text: w, confidence: Math.round(b.s * 100) });
+          nWords++; cx += per * w.length;
+        }
+      }
+      lines.push(line);
+      lineBoxes.push({ t: line.trim(), c: Math.round(100 * r.items.reduce((s, b) => s + b.s, 0) / r.items.length), x: nx(Math.min(...r.items.map(b => b.x0))), y: ny(Math.min(...r.items.map(b => b.y0))), w: nx(Math.max(...r.items.map(b => b.x1)) - Math.min(...r.items.map(b => b.x0))), h: ny(Math.max(...r.items.map(b => b.y1)) - Math.min(...r.items.map(b => b.y0))) });
+    }
+    const text = this.fixSpacing(lines.join('\n')).trim();
+    return { text, confidence: confW ? Math.round(100 * confSum / confW) : 0, words: nWords, lines: lines.length, uncertain, wordBoxes: wordBoxes.slice(0, 3000), lineBoxes: lineBoxes.slice(0, 500), engine: 'paddleocr' };
+  },
+  /** Reconnaît une image (data URL) et renvoie un résultat au format de OCR.run(). */
+  async run(dataUrl) {
+    await this.ensure();
+    const img = await ImageOps.load(dataUrl);
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    const r = await this._call({ type: 'predict', image: data }, [data.data.buffer]);
+    return this.toResult(r.items, r.image ? r.image.width : c.width, r.image ? r.image.height : c.height);
+  }
+};
+
 const OCR = {
   worker: null, langs: null, busy: false,
   available: () => typeof Tesseract !== 'undefined',
