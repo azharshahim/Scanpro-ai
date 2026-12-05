@@ -403,9 +403,9 @@ const ImageOps = {
    jsDelivr du dépôt public. En local (http://localhost) rien ne change. */
 /* Version figée des fichiers binaires : le CDN jsDelivr met @main en cache ~12 h,
    un tag immuable garantit des fichiers frais et reproductibles. */
-const CDN_VENDOR = 'https://cdn.jsdelivr.net/gh/azharshahim/Scanpro-ai@v2.28.0/vendor/';
+const CDN_VENDOR = 'https://cdn.jsdelivr.net/gh/azharshahim/Scanpro-ai@26edde6730ff4b3bf7e4b99e40179ea0519c992f/vendor/';
 /* Empreintes SRI des bibliothèques JS : générées par build.py à partir de vendor/ (ne pas éditer à la main).
-   Si vous modifiez un fichier de vendor/, republiez aussi le tag CDN ci-dessus, sinon le repli CDN refusera le fichier. */
+   Si vous modifiez un fichier de vendor/, republiez le dépôt et mettez à jour le SHA de commit ci-dessus (épinglé : immuable, aucun tag nécessaire), sinon le repli CDN refusera le fichier. */
 const VENDOR_SRI = /*__VENDOR_SRI__*/{};
 /* Un Web Worker ne peut pas être instancié depuis une URL d'un autre domaine.
    On charge alors le script du worker en Blob (jsDelivr/Pages autorisent le CORS). */
@@ -418,6 +418,7 @@ const Assets = {
     const base = this._base || this.localBase();
     if (base !== CDN_VENDOR) return base + 'pdf.worker.min.mjs';
     if (!this._workerBlob) {
+      if (!VENDOR_SRI['pdf.worker.min.mjs']) throw new Error('pas d\'empreinte SRI pour le worker pdf.js');
       const r = await fetch(base + 'pdf.worker.min.mjs', { integrity: VENDOR_SRI['pdf.worker.min.mjs'], mode: 'cors' });
       if (!r.ok) throw new Error('worker pdf.js indisponible');
       this._workerBlob = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'text/javascript' }));
@@ -445,9 +446,11 @@ const Assets = {
     ];
     // Les scripts chargés depuis le CDN sont vérifiés par empreinte (SRI) : un fichier altéré est refusé.
     const load = (src, file, cdn) => new Promise((res) => {
+      // Repli CDN : sans empreinte SRI connue, on REFUSE de charger (échec fermé).
+      if (cdn && !VENDOR_SRI[file]) { console.warn('[Assets] pas d\'empreinte SRI pour ' + file + ' : chargement CDN refusé'); return res(); }
       const sc = document.createElement('script');
       sc.src = src;
-      if (cdn && VENDOR_SRI[file]) { sc.integrity = VENDOR_SRI[file]; sc.crossOrigin = 'anonymous'; }
+      if (cdn) { sc.integrity = VENDOR_SRI[file]; sc.crossOrigin = 'anonymous'; }
       sc.onload = sc.onerror = () => res();
       document.head.appendChild(sc);
     });
@@ -457,6 +460,7 @@ const Assets = {
       try {
         let url = base + file;
         if (cdn) {
+          if (!VENDOR_SRI[file]) throw new Error('pas d\'empreinte SRI pour ' + file);
           const r = await fetch(url, { integrity: VENDOR_SRI[file], mode: 'cors' });
           if (!r.ok) return;
           url = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'text/javascript' }));
