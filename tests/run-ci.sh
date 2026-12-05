@@ -39,6 +39,7 @@ SUITES=(
   e2e-v227-documents-maurice
   e2e-v228-libs
   e2e-v229-centimes
+  e2e-v231-tickets-maurice
 )
 
 FAIL=0
