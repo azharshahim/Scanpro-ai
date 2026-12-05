@@ -234,6 +234,11 @@ async function viewSettings() {
         <span class="s-body"><b>Langues OCR</b><span>${langLabel}</span></span>
         <span class="chev">${ICON('i-chevron', 'ico sm')}</span>
       </button>
+      <button class="set-row" data-act="set-ocr-engine">
+        <span class="s-ico">${ICON('i-sparkles', 'ico sm')}</span>
+        <span class="s-body"><b>OCR renforcé (PaddleOCR)</b><span>${({ tesseract: 'Désactivé — Tesseract seul', hybrid: 'Hybride : relecture des pages peu lisibles', paddle: 'Renforcé seul' })[Settings.get('ocrEngine') || 'tesseract']}</span></span>
+        <span class="chev">${ICON('i-chevron', 'ico sm')}</span>
+      </button>
       <button class="set-row" data-act="set-quality">
         <span class="s-ico">${ICON('i-image', 'ico sm')}</span>
         <span class="s-body"><b>Qualité des exports</b><span>${q === 'high' ? 'Élevée (2400 px)' : 'Standard (1600 px)'}</span></span>
@@ -411,7 +416,7 @@ function textTab(doc, text) {
     placeholder="Le texte reconnu apparaîtra ici. Vous pourrez le corriger, le copier et le partager.">${escapeHtml(text)}</textarea>
   <div class="text-meta">
     <span>${text ? plural(text.trim().split(/\s+/).filter(Boolean).length, 'mot', 'mots') + ' · ' + plural(text.length, 'caractère', 'caractères') : 'Aucun texte'}
-    ${ok && doc.ocr.confidence ? ' · confiance ' + doc.ocr.confidence + ' %' : ''}</span>
+    ${ok && doc.ocr.confidence ? ' · confiance ' + doc.ocr.confidence + ' %' : ''}${ok && doc.ocr.engine && doc.ocr.engine !== 'tesseract' ? ' · moteur ' + (doc.ocr.engine === 'paddleocr' ? 'renforcé' : 'hybride') : ''}</span>
     <span id="saveHint" class="tiny"></span>
   </div>
   <div class="btn-row mt10">
@@ -422,6 +427,7 @@ function textTab(doc, text) {
     <button class="btn soft" data-act="text-save">${ICON('i-check', 'ico sm')} Enregistrer</button>
     <button class="btn soft" data-act="text-find">${ICON('i-search', 'ico sm')} Rechercher</button>
   </div>
+  ${ok && (Settings.get('ocrEngine') || 'tesseract') !== 'tesseract' ? `<div class="btn-row mt10"><button class="btn ghost" data-act="doc-ocr-boost">${ICON('i-sparkles', 'ico sm')} Relire avec le moteur renforcé</button></div>` : ''}
   <div class="btn-row mt10">
     <button class="btn ghost" data-act="text-export-txt">${ICON('i-download', 'ico sm')} Export TXT</button>
     <button class="btn ghost" data-act="text-export-docx">${ICON('i-file', 'ico sm')} Export DOCX</button>

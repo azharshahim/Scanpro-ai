@@ -6,7 +6,7 @@
 /* ------------------------------------------------------------- préférences -- */
 const Settings = {
   k: 'scanpro.settings.v1',
-  defaults: { ocrLangs: 'fra+eng', quality: 'high', defaultFilter: 'doc', autoOcr: false, autoDetect: true, seenOnboarding: false, theme: 'light', accSeuilHaut: 85, accSeuilMoyen: 55, accAutomation: true },
+  defaults: { ocrEngine: 'tesseract', ocrBoostBelow: 70, ocrLangs: 'fra+eng', quality: 'high', defaultFilter: 'doc', autoOcr: false, autoDetect: true, seenOnboarding: false, theme: 'light', accSeuilHaut: 85, accSeuilMoyen: 55, accAutomation: true },
   data: null,
   load() {
     try { this.data = Object.assign({}, this.defaults, JSON.parse(localStorage.getItem(this.k) || '{}')); }
@@ -223,6 +223,14 @@ function ocrOverlay() {
 }
 
 /** OCR d'une liste de pages (objets {src,crop,rotate,filter}) → [{text, confidence}] */
+/* Mode OCR : 'tesseract' (défaut), 'hybrid' (Tesseract puis PaddleOCR sur les pages à faible confiance)
+   ou 'paddle' (PaddleOCR seul). forceNext permet un « relancer avec le moteur renforcé » ponctuel. */
+const OcrHybrid = {
+  forceNext: null,
+  mode() { const m = this.forceNext || Settings.get('ocrEngine') || 'tesseract'; this.forceNext = null; return ['tesseract', 'hybrid', 'paddle'].includes(m) ? m : 'tesseract'; },
+  threshold() { const v = Number(Settings.get('ocrBoostBelow')); return Number.isFinite(v) ? clamp(v, 10, 95) : 70; }
+};
+
 async function runOcr(pages, langs = Settings.get('ocrLangs')) {
   if (location.protocol === 'file:') {
     // fetch() est interdit sur file:// : les modèles de langue ne peuvent pas être lus.
@@ -244,12 +252,16 @@ async function runOcr(pages, langs = Settings.get('ocrLangs')) {
   const ui = ocrOverlay();
   let cancelled = false;
   const cancelBtn = $('[data-act="ocr-cancel"]', ui.sheet);
-  if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelled = true; OCR.terminate(); });
+  if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelled = true; OCR.terminate(); PaddlePack.terminate(); });
   const results = [];
   try {
     const label = ({ 'fra+eng':'français + anglais', fra:'français', eng:'anglais', spa:'espagnol', deu:'allemand', ita:'italien', por:'portugais', 'fra+eng+spa':'français + anglais + espagnol', 'fra+eng+deu':'français + anglais + allemand' })[langs] || langs;
-    ui.status('Chargement du moteur OCR (' + label + ')…');
-    await OCR.ensure(langs, (m) => {
+    const mode = OcrHybrid.mode();
+    let packOk = mode !== 'tesseract' && await PaddlePack.installed();
+    if (mode !== 'tesseract' && !packOk && !OcrHybrid._warned) { OcrHybrid._warned = true; toast('Pack OCR renforcé non installé : Tesseract est utilisé (Paramètres > OCR renforcé).', 'info', 5000); }
+    const needTess = mode !== 'paddle' || !packOk;
+    if (needTess) ui.status('Chargement du moteur OCR (' + label + ')…');
+    if (needTess) await OCR.ensure(langs, (m) => {
       if (cancelled) return;
       if (m && m.status) {
         const map = {
@@ -274,13 +286,29 @@ async function runOcr(pages, langs = Settings.get('ocrLangs')) {
         const c = await ImageOps.render(pages[i], { maxPx: 2000, quality: 0.95 });
         dataUrl = c.toDataURL('image/jpeg', 0.95);
       }
-      const res = await OCR.run(dataUrl, langs, (m) => {
-        if (cancelled || !m) return;
-        if (m.status === 'recognizing text') {
-          ui.progress((i + (m.progress || 0)) / pages.length);
-          ui.status(`Reconnaissance — page ${i + 1}/${pages.length}`);
+      let res = null;
+      if (mode === 'paddle' && packOk) {
+        ui.status(`Moteur renforcé — page ${i + 1}/${pages.length} (quelques secondes)…`); ui.progress((i + 0.4) / pages.length);
+        res = await PaddlePack.run(dataUrl).catch((e) => { console.warn('[OCR renforcé]', e); return null; });
+        if (res && !res.text.trim()) res = null;   // rien de lisible : repli sur Tesseract
+        if (!res) await OCR.ensure(langs);
+      }
+      if (!res) {
+        res = await OCR.run(dataUrl, langs, (m) => {
+          if (cancelled || !m) return;
+          if (m.status === 'recognizing text') {
+            ui.progress((i + (m.progress || 0)) / pages.length);
+            ui.status(`Reconnaissance — page ${i + 1}/${pages.length}`);
+          }
+        });
+        res.engine = 'tesseract';
+        if (mode === 'hybrid' && packOk && res.confidence < OcrHybrid.threshold()) {
+          if (cancelled) throw new Error('annulé');
+          ui.status(`Page ${i + 1}/${pages.length} peu lisible (${res.confidence} %) — relecture par le moteur renforcé…`); ui.progress((i + 0.5) / pages.length);
+          const alt = await PaddlePack.run(dataUrl).catch((e) => { console.warn('[OCR renforcé]', e); return null; });
+          if (alt && alt.text.trim()) { alt.tessConfidence = res.confidence; res = alt; }
         }
-      });
+      }
       results.push(res);
       ui.progress((i + 1) / pages.length);
     }
@@ -298,7 +326,7 @@ async function runOcr(pages, langs = Settings.get('ocrLangs')) {
 /* Point d'entrée de débogage (console) — n'expose aucune donnée à l'extérieur. */
 window.ScanPro = {
   get App() { return App; }, get Repo() { return Repo; }, get Settings() { return Settings; },
-  get AI() { return AI; }, get Acc() { return Acc; }, get Precompta() { return Precompta; }, get Actions() { return Actions; }, Store, PDF, ImageOps,
+  get AI() { return AI; }, get Acc() { return Acc; }, get Precompta() { return Precompta; }, get PaddlePack() { return PaddlePack; }, get OcrHybrid() { return OcrHybrid; }, get Actions() { return Actions; }, Store, PDF, ImageOps,
   version: '__APP_VERSION__'
 };
 

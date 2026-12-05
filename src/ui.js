@@ -1378,7 +1378,7 @@ async function docRunOcr(docId) {
   const text = results.map((r, i) => (pages.length > 1 ? `— Page ${i + 1} —\n` : '') + r.text).join('\n\n').trim();
   const avg = Math.round(results.reduce((s, r) => s + r.confidence, 0) / Math.max(1, results.length));
   doc.text = text;
-  doc.ocr = { status: text ? 'done' : 'empty', at: Date.now(), confidence: avg };
+  doc.ocr = { status: text ? 'done' : 'empty', at: Date.now(), confidence: avg, engine: results.some(r => r.engine === 'paddleocr') ? (results.every(r => r.engine === 'paddleocr') ? 'paddleocr' : 'hybride') : 'tesseract' };
   doc.ocrUncertain = results.flatMap(r => r.uncertain || []);
   await Repo.update(doc);
   for (let i = 0; i < pages.length; i++) {
@@ -2915,6 +2915,38 @@ function settingLangs() {
     toast('Langues OCR mises à jour', 'ok');
   }));
 }
+/* ---- OCR renforcé (PaddleOCR) : choix du moteur, installation du pack ---------------------------- */
+async function settingOcrEngine() {
+  const mo = (n) => (n / 1048576).toFixed(0) + ' Mo';
+  const supported = PaddlePack.supported(), installed = supported && await PaddlePack.installed();
+  const size = supported ? await PaddlePack.totalBytes() : 0;
+  const cur = Settings.get('ocrEngine') || 'tesseract';
+  const opt = (k, l, d) => `<button data-engine="${k}" ${k !== 'tesseract' && !installed ? 'disabled' : ''}><svg class="ico"><use href="#i-text"/></svg>
+      <span class="grow"><b>${l}</b><br><span class="tiny muted">${d}</span></span>${cur === k ? '<span class="tag ok">actif</span>' : ''}</button>`;
+  const s = openSheet({
+    title: 'OCR renforcé (PaddleOCR)',
+    sub: 'Moteur complémentaire, installé à la demande, qui lit mieux les pages floues, bruitées ou de mauvaise qualité. Tout reste sur cet appareil.',
+    body: `<div class="sheet-list">
+      ${opt('tesseract', 'Standard — Tesseract', 'Rapide (1 à 2 s par page). Par défaut.')}
+      ${opt('hybrid', 'Hybride (recommandé)', `Tesseract d’abord ; relecture par PaddleOCR seulement si la confiance est sous ${OcrHybrid.threshold()} %.`)}
+      ${opt('paddle', 'Renforcé seul', 'Toujours PaddleOCR : plus précis sur les pages difficiles, 5 à 10 fois plus lent.')}
+    </div>
+    <div class="banner ${installed ? 'ok' : 'info'}" style="margin-top:12px">${ICON('i-info', 'ico sm')}
+      <span>${!supported ? 'Ce navigateur ne permet pas le pack renforcé (Web Worker, WebAssembly et cache requis, application ouverte en HTTPS).'
+        : installed ? '<b>Pack installé</b> — fonctionne hors-ligne.'
+        : `Pack à installer : <b>${size ? mo(size) : '≈ 52 Mo'}</b> (téléchargement unique, de préférence en Wi-Fi). Les documents ne sont jamais envoyés.`}
+        <br><span class="tiny">Limites : texte manuscrit et colonnes très serrées restent difficiles ; PaddleOCR peut coller des mots entre eux.</span></span></div>
+    <div id="packProgress" class="tiny muted" style="margin-top:8px"></div>`,
+    actions: [
+      ...(supported && !installed ? [{ label: 'Installer le pack', cls: 'primary', act: 'ocr-pack-install', close: false }] : []),
+      ...(installed ? [{ label: 'Supprimer le pack', cls: 'ghost', act: 'ocr-pack-remove', close: false }] : []),
+      { label: 'Fermer', cls: 'ghost' }]
+  });
+  $$('[data-engine]', s).forEach(b => b.addEventListener('click', async () => {
+    if (b.disabled) return;
+    Settings.set('ocrEngine', b.dataset.engine); closeSheet(); await render(); toast('Moteur OCR mis à jour', 'ok');
+  }));
+}
 function settingQuality() {
   const s = openSheet({
     title: 'Qualité des exports',
@@ -3218,6 +3250,19 @@ Object.assign(Actions, {
 
   /* paramètres */
   'set-langs': () => settingLangs(),
+  'set-ocr-engine': () => settingOcrEngine(),
+  'ocr-pack-install': async () => {
+    const box = $('#packProgress'); const btn = $('[data-act="ocr-pack-install"]'); if (btn) btn.disabled = true;
+    try {
+      await PaddlePack.install((f, name) => { if (box) box.textContent = 'Téléchargement… ' + Math.round(f * 100) + ' % (' + name + ')'; });
+      toast('Pack OCR renforcé installé', 'ok'); closeSheet(); await render(); settingOcrEngine();
+    } catch (e) { if (btn) btn.disabled = false; if (box) box.textContent = ''; toast('Installation impossible : ' + (e.message || e), 'err', 7000); }
+  },
+  'ocr-pack-remove': async () => { await PaddlePack.remove(); if (Settings.get('ocrEngine') !== 'tesseract') Settings.set('ocrEngine', 'tesseract'); toast('Pack supprimé', 'ok'); closeSheet(); await render(); },
+  'doc-ocr-boost': async () => {
+    if (!(await PaddlePack.installed())) { settingOcrEngine(); toast('Installez d’abord le pack OCR renforcé.', 'info', 4500); return; }
+    OcrHybrid.forceNext = 'paddle'; docRunOcr(App.doc.id);
+  },
   'set-quality': () => settingQuality(),
   'toggle-autoocr': async (el) => {
     Settings.set('autoOcr', !Settings.get('autoOcr'));
