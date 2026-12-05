@@ -11,7 +11,7 @@ def b64(algo, data):
 VERSION = json.loads((R/'package.json').read_text(encoding='utf-8'))['version']
 # Empreintes SRI des bibliothèques JS de vendor/ (utilisées par le repli CDN).
 SRI = {f: 'sha384-' + b64('sha384', (R/'vendor'/f).read_bytes())
-       for f in ['tesseract.min.js', 'jspdf.umd.min.js', 'pdf-lib.min.js', 'pdf.min.js', 'jszip.min.js']}
+       for f in ['tesseract.min.js', 'jspdf.umd.min.js', 'pdf-lib.min.js', 'pdf.min.mjs', 'pdf.worker.min.mjs', 'jszip.min.js']}
 css = (R/'src/style.css').read_text(encoding='utf-8')
 core = (R/'src/core.js').read_text(encoding='utf-8').replace('/*__VENDOR_SRI__*/{}', json.dumps(SRI, indent=2))
 vision = (R/'src/vision.js').read_text(encoding='utf-8')
@@ -68,7 +68,6 @@ html = f"""<!DOCTYPE html>
 <script src="vendor/tesseract.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/pdf-lib.min.js"></script>
-<script src="vendor/pdf.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script>
 {core}

@@ -6,7 +6,7 @@ const ASSETS = [
   './vendor/tesseract.min.js', './vendor/tesseract-worker.min.js',
   './vendor/tesseract-core-simd.wasm.js', './vendor/tesseract-core-lstm.wasm.js',
   './vendor/tesseract-core-simd-lstm.wasm.js', './vendor/tesseract-core.wasm.js', './vendor/jspdf.umd.min.js',
-  './vendor/pdf-lib.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js',
+  './vendor/pdf-lib.min.js', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs',
   './vendor/jszip.min.js',
   // Langues indispensables seulement (fra + eng, ≈ 17 Mo). Les autres (spa, deu, ita, por, ≈ 28 Mo)
   // sont mises en cache à la première utilisation par le gestionnaire « cache d'abord » ci-dessous,
