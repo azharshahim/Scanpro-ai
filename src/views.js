@@ -234,6 +234,11 @@ async function viewSettings() {
         <span class="s-body"><b>Langues OCR</b><span>${langLabel}</span></span>
         <span class="chev">${ICON('i-chevron', 'ico sm')}</span>
       </button>
+      <button class="set-row" data-act="set-country">
+        <span class="s-ico">${ICON('i-info', 'ico sm')}</span>
+        <span class="s-body"><b>Pays et fiscalité</b><span>${(Settings.get('country') || 'FR') === 'MU' ? 'Maurice — codes libres, VAT 15 %' : 'France — PCG, TVA française'}</span></span>
+        <span class="chev">${ICON('i-chevron', 'ico sm')}</span>
+      </button>
       <button class="set-row" data-act="set-ocr-engine">
         <span class="s-ico">${ICON('i-sparkles', 'ico sm')}</span>
         <span class="s-body"><b>OCR renforcé (PaddleOCR)</b><span>${({ tesseract: 'Désactivé — Tesseract seul', hybrid: 'Hybride : relecture des pages peu lisibles', paddle: 'Renforcé seul' })[Settings.get('ocrEngine') || 'tesseract']}</span></span>

@@ -6,7 +6,7 @@
 /* ------------------------------------------------------------- préférences -- */
 const Settings = {
   k: 'scanpro.settings.v1',
-  defaults: { ocrEngine: 'tesseract', ocrBoostBelow: 70, ocrLangs: 'fra+eng', quality: 'high', defaultFilter: 'doc', autoOcr: false, autoDetect: true, seenOnboarding: false, theme: 'light', accSeuilHaut: 85, accSeuilMoyen: 55, accAutomation: true },
+  defaults: { country: 'FR', ocrEngine: 'tesseract', ocrBoostBelow: 70, ocrLangs: 'fra+eng', quality: 'high', defaultFilter: 'doc', autoOcr: false, autoDetect: true, seenOnboarding: false, theme: 'light', accSeuilHaut: 85, accSeuilMoyen: 55, accAutomation: true },
   data: null,
   load() {
     try { this.data = Object.assign({}, this.defaults, JSON.parse(localStorage.getItem(this.k) || '{}')); }
@@ -326,7 +326,7 @@ async function runOcr(pages, langs = Settings.get('ocrLangs')) {
 /* Point d'entrée de débogage (console) — n'expose aucune donnée à l'extérieur. */
 window.ScanPro = {
   get App() { return App; }, get Repo() { return Repo; }, get Settings() { return Settings; },
-  get AI() { return AI; }, get Acc() { return Acc; }, get Precompta() { return Precompta; }, get PaddlePack() { return PaddlePack; }, get OcrHybrid() { return OcrHybrid; }, get Actions() { return Actions; }, Store, PDF, ImageOps,
+  get AI() { return AI; }, get Acc() { return Acc; }, get Precompta() { return Precompta; }, get PaddlePack() { return PaddlePack; }, get OcrHybrid() { return OcrHybrid; }, get accLoadPagesWords() { return accLoadPagesWords; }, get Actions() { return Actions; }, Store, PDF, ImageOps,
   version: '__APP_VERSION__'
 };
 
