@@ -57,7 +57,7 @@ python3 -m http.server 8080 --bind 0.0.0.0
 | `index.html` | **Application complète** (CSS + JS inlinés, segments lisibles) |
 | `vendor/` | Tesseract.js + moteur WASM + modèles OCR `fra/eng/spa/deu/ita/por`, jsPDF, pdf-lib, pdf.js, JSZip |
 | `sw.js`, `manifest.webmanifest` | Cache hors-ligne et installation sur l'écran d'accueil Android |
-| `src/` | Sources séparées : `style.css`, `core.js`, `vision.js` (V2), `app.js`, `views.js`, `ui.js`, `shell.html` |
+| `src/` | Sources séparées : `style.css`, `core.js`, `vision.js` (V2), `app.js`, `views.js`, `ui-editeur.js`, `ui-documents.js`, `ui-precompta.js`, `ui-extraction.js`, `ui.js` (ex-ui.js scindé en V2.30), `shell.html` |
 | `build.py` | Réassemble `index.html` depuis `src/` |
 | `android/` | Spécifications Kotlin/CameraX/ML Kit + manifest + gradle (V4) |
 | `docs/` | Guide de test, fonctionnalités & limites détaillées, captures d'écran |
