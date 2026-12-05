@@ -1,12 +1,12 @@
 /* ScanPro AI — service worker : app + bibliothèques + pack de langue en cache
    pour un fonctionnement hors-ligne après la première visite. */
-const CACHE = 'scanpro-ai-v2.27.0';
+const CACHE = 'scanpro-ai-v2.28.0';
 const ASSETS = [
   './', './manifest.webmanifest', './assets/icon.svg',
   './vendor/tesseract.min.js', './vendor/tesseract-worker.min.js',
   './vendor/tesseract-core-simd.wasm.js', './vendor/tesseract-core-lstm.wasm.js',
   './vendor/tesseract-core-simd-lstm.wasm.js', './vendor/tesseract-core.wasm.js', './vendor/jspdf.umd.min.js',
-  './vendor/pdf-lib.min.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js',
+  './vendor/pdf-lib.min.js', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs',
   './vendor/jszip.min.js',
   // Langues indispensables seulement (fra + eng, ≈ 17 Mo). Les autres (spa, deu, ita, por, ≈ 28 Mo)
   // sont mises en cache à la première utilisation par le gestionnaire « cache d'abord » ci-dessous,
