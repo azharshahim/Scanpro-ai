@@ -21,7 +21,7 @@ const TXS = [
 ];
 const r = await p.evaluate((txs) => {
   const A = window.ScanPro.Acc, P = window.ScanPro.Precompta, S = window.ScanPro.Settings;
-  localStorage.removeItem(P.LEARNED_KEY); localStorage.removeItem(P.BANK_RULES_KEY); localStorage.removeItem(P.KEYS.chart);
+  P._remove(P.LEARNED_KEY); P._remove(P.BANK_RULES_KEY); P._remove(P.KEYS.chart);
   S.set('accAutomation', true); S.set('accSeuilHaut', 85); S.set('accSeuilMoyen', 55);
   const data = { transactions: JSON.parse(JSON.stringify(txs)) };
   const out = {};
@@ -63,7 +63,7 @@ check('Seuils configurables : seuil haut à 95 requalifie le niveau de confiance
 
 // Parcours UI : écran « Imputations à valider », validation groupée, historique, non-régression des validées
 await p.evaluate(async (txs) => {
-  const P = window.ScanPro.Precompta; localStorage.removeItem(P.LEARNED_KEY);
+  const P = window.ScanPro.Precompta; P._remove(P.LEARNED_KEY);
   const c = document.createElement('canvas'); c.width = 700; c.height = 1000; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1000);
   const src = c.toDataURL('image/jpeg', .92);
   const pg = { id: 'lots1', src, crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, quad: null, deskew: 0, filter: 'none', adj: { b: 1, c: 1 } };

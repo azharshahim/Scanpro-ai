@@ -37,6 +37,11 @@ function slugify(s) {
 const plural = (n, s, p) => n + ' ' + (n > 1 ? p : s);
 
 /* --------------------------------------------------------------- stockage -- */
+/* Durcissement pdf.js (CVE-2024-4367 : exécution de code via une police de PDF malveillant,
+   corrigée en amont dans pdf.js >= 4.2.67). La bibliothèque embarquée est en 3.11.x : on désactive
+   donc l'évaluation dynamique de code et XFA, qui ne servent pas à un scanner. */
+const PDF_SAFE_OPTS = Object.freeze({ isEvalSupported: false, enableXfa: false });
+
 const DB_NAME = 'scanpro-ai', DB_VER = 1;
 const Store = {
   _db: null,
@@ -147,6 +152,12 @@ const Store = {
   },
   async clearAll() {
     for (const s of ['docs', 'pages', 'kv', 'files']) {
+      if (s === 'kv') {
+        // La configuration comptable (préfixe « pc: ») n'est pas un document : elle survit à l'effacement de la bibliothèque.
+        const keep = (await this.all('kv')).filter(r => !String(r.k).startsWith('pc:')).map(r => r.k);
+        for (const k of keep) await this.del('kv', k);
+        continue;
+      }
       const os = await this.tx(s, 'readwrite');
       if (os) await new Promise(res => { const r = os.clear(); r.onsuccess = r.onerror = () => res(); });
       else this._mem[s].clear();
@@ -394,6 +405,9 @@ const ImageOps = {
 /* Version figée des fichiers binaires : le CDN jsDelivr met @main en cache ~12 h,
    un tag immuable garantit des fichiers frais et reproductibles. */
 const CDN_VENDOR = 'https://cdn.jsdelivr.net/gh/azharshahim/Scanpro-ai@v1.0.0/vendor/';
+/* Empreintes SRI des bibliothèques JS : générées par build.py à partir de vendor/ (ne pas éditer à la main).
+   Si vous modifiez un fichier de vendor/, republiez aussi le tag CDN ci-dessus, sinon le repli CDN refusera le fichier. */
+const VENDOR_SRI = /*__VENDOR_SRI__*/{};
 /* Un Web Worker ne peut pas être instancié depuis une URL d'un autre domaine.
    On charge alors le script du worker en Blob (jsDelivr/Pages autorisent le CORS). */
 const Assets = {
@@ -417,18 +431,20 @@ const Assets = {
       ['pdf.min.js', () => typeof pdfjsLib !== 'undefined'],
       ['jszip.min.js', () => typeof JSZip !== 'undefined']
     ];
-    const load = (src) => new Promise((res) => {
+    // Les scripts chargés depuis le CDN sont vérifiés par empreinte (SRI) : un fichier altéré est refusé.
+    const load = (src, file, cdn) => new Promise((res) => {
       const sc = document.createElement('script');
       sc.src = src;
+      if (cdn && VENDOR_SRI[file]) { sc.integrity = VENDOR_SRI[file]; sc.crossOrigin = 'anonymous'; }
       sc.onload = sc.onerror = () => res();
       document.head.appendChild(sc);
     });
     for (const [file, ok] of needed) {
       if (ok()) continue;
-      await load((onCdn ? CDN_VENDOR : this.localBase()) + file);
+      await load((onCdn ? CDN_VENDOR : this.localBase()) + file, file, onCdn);
       if (!ok() && !onCdn) {           // fichier local absent/bloqué → CDN
         this.useCdn();
-        await load(CDN_VENDOR + file);
+        await load(CDN_VENDOR + file, file, true);
       }
     }
   }
@@ -602,7 +618,7 @@ const PDF = {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       (Assets._base || new URL('vendor/', location.href).href) + 'pdf.worker.min.js';
     const buf = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
-    const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+    const doc = await pdfjsLib.getDocument({ data: buf, ...PDF_SAFE_OPTS }).promise;
     const idx = pageIndexes || Array.from({ length: doc.numPages }, (_, i) => i + 1);
     const out = [];
     for (let i = 0; i < idx.length; i++) {
@@ -631,7 +647,7 @@ const PDF = {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
       (Assets._base || new URL('vendor/', location.href).href) + 'pdf.worker.min.js';
     const buf = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
-    const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+    const doc = await pdfjsLib.getDocument({ data: buf, ...PDF_SAFE_OPTS }).promise;
     const pages = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
@@ -666,7 +682,7 @@ const PDF = {
     try {
       const buf = await file.arrayBuffer();
       pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
-      const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+      const doc = await pdfjsLib.getDocument({ data: buf, ...PDF_SAFE_OPTS }).promise;
       let thumb = null;
       const p = await doc.getPage(1);
       const vp = p.getViewport({ scale: 1 });

@@ -22,7 +22,7 @@ const TXS = [
 ];
 const r = await p.evaluate((txs) => {
   const A = window.ScanPro.Acc, P = window.ScanPro.Precompta;
-  localStorage.removeItem(P.LEARNED_KEY); localStorage.removeItem(P.BANK_RULES_KEY); localStorage.removeItem(P.KEYS.chart);
+  P._remove(P.LEARNED_KEY); P._remove(P.BANK_RULES_KEY); P._remove(P.KEYS.chart);
   const data = { transactions: JSON.parse(JSON.stringify(txs)) };
   const out = {};
   // A. Correction explicite classée « salaire » → règle salaire
@@ -43,7 +43,7 @@ const r = await p.evaluate((txs) => {
   out.inactiveEntries = out.inactiveProp.entries.length;
   const chart2 = P.chart(); chart2.find(a => a.num === '421000').active = true; P.saveChart(chart2);
   // L (mécanisme accSave testé en UI ci-dessous) + ancien format de règle
-  const legacy = {}; legacy['sortie|ancien benef'] = '606100'; localStorage.setItem(P.LEARNED_KEY, JSON.stringify(legacy));
+  const legacy = {}; legacy['sortie|ancien benef'] = '606100'; P._save(P.LEARNED_KEY, legacy);
   out.legacyRules = P.learnedRules().map(x => x.account);
   out.legacyProp = A.bankProposals({ transactions: [{ date: '01/10', label: 'ANCIEN BENEF SORTIE', debit: 10, credit: null }] })[0].counterAccount;
   return out;
@@ -63,7 +63,7 @@ check('Anciennes règles (format chaîne V2.16) relues sans erreur', r.legacyRul
 
 // H/I/L — parcours interface : similaires revérifiés, sauvegarde sans correction, persistance
 await p.evaluate(async (txs) => {
-  const P = window.ScanPro.Precompta; localStorage.removeItem(P.LEARNED_KEY);
+  const P = window.ScanPro.Precompta; P._remove(P.LEARNED_KEY);
   const c = document.createElement('canvas'); c.width = 700; c.height = 1000; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1000);
   const src = c.toDataURL('image/jpeg', .92);
   const pg = { id: 'nat1', src, crop: { x: 0, y: 0, w: 1, h: 1 }, rotate: 0, quad: null, deskew: 0, filter: 'none', adj: { b: 1, c: 1 } };

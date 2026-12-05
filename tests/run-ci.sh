@@ -34,6 +34,7 @@ SUITES=(
   e2e-v24
   e2e-v26
   e2e-v27
+  e2e-v225-securite
 )
 
 FAIL=0

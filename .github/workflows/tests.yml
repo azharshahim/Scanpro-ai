@@ -2,6 +2,8 @@ name: Tests Playwright
 
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +27,18 @@ jobs:
       - name: Navigateur Chromium et dépendances système
         run: npx playwright install --with-deps chromium
 
+      - name: Contrôle de syntaxe JavaScript des sources
+        run: for f in src/*.js; do node --check "$f" || exit 1; done
+
       - name: Construction du bundle index.html
         run: python3 build.py
 
-      - name: Noyau de tests E2E (13 suites, sans données réelles)
+      - name: index.html et sw.js commités à jour avec src/ (sinon lancer python3 build.py)
+        run: git diff --exit-code -- index.html sw.js
+
+      - name: Audit des dépendances de développement
+        run: npm audit --omit=optional --audit-level=high
+        continue-on-error: true
+
+      - name: Noyau de tests E2E (15 suites, sans données réelles)
         run: bash tests/run-ci.sh

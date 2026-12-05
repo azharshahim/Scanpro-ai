@@ -9,7 +9,7 @@ const p = await ctx.newPage(); const errs = [];
 p.on('pageerror', e => errs.push(e.message.slice(0, 160))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });
 await p.goto(APP, { waitUntil: 'load', timeout: 60000 }); await p.waitForTimeout(1500);
 await p.locator('.sheet .btn.primary').click().catch(() => {});
-await p.evaluate(() => localStorage.clear());
+await p.evaluate(() => (localStorage.clear(), window.ScanPro && window.ScanPro.Precompta && window.ScanPro.Precompta._reset()));
 
 const FAC = `Fournisseur : Martin SAS\nSIRET : 12345678900012\nFacture n° F-2026-88\nDate : 01/10/2026\nPrestation 2 x 500,00 = 1 000,00\nTotal HT : 1 000,00 €\nTVA 20 % : 200,00 €\nTotal TTC : 1 200,00 €`;
 
@@ -39,7 +39,7 @@ const ctl = await p.evaluate(() => {
 check('Contrôles : écriture déséquilibrée détectée', ctl.issues.some(i => /déséquilibrée/.test(i)), ctl.issues.join('|'));
 check('Contrôles : date invalide + compte absent + débit/crédit simultanés détectés', ctl.issues.some(i => /date/.test(i)) && ctl.issues.some(i => /absent du plan/.test(i)) && ctl.issues.some(i => /simultanés/.test(i)));
 check('Contrôles : compte inactif signalé', ctl.inactive.some(i => /inactif/.test(i)), ctl.inactive.join('|'));
-await p.evaluate(() => localStorage.clear());
+await p.evaluate(() => (localStorage.clear(), window.ScanPro && window.ScanPro.Precompta && window.ScanPro.Precompta._reset()));
 
 // 3) TVA : multi-taux, sans TVA, avoir
 const vat = await p.evaluate(() => {

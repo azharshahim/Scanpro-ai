@@ -28,7 +28,7 @@ Nouveau solde 4 865,51`;
   // Règle apprise prioritaire
   P.learnFromLabel('PRLV SEPA EDF ENERGIE', '606300');
   out.learnedProp = A.bankProposals(data)[0];
-  localStorage.removeItem(P.LEARNED_KEY);
+  P._remove(P.LEARNED_KEY);
   // Compte inactif signalé
   const chart = P.chart(); const a6061 = chart.find(a => a.num === '606100'); if (a6061) a6061.active = false; P.saveChart(chart);
   out.inactiveProp = A.bankProposals(data)[0];
@@ -36,7 +36,7 @@ Nouveau solde 4 865,51`;
   // Règle pointant un compte absent du plan
   P.saveBankRules([{ pattern: 'xyz inconnu', account: '999999', conf: 50, why: 'test' }]);
   out.missingProp = A.bankProposals(A.extractBank('08/10 OPERATION XYZ INCONNU 33,00 100,00'))[0];
-  localStorage.removeItem(P.BANK_RULES_KEY); localStorage.removeItem(P.LEARNED_KEY);
+  P._remove(P.BANK_RULES_KEY); P._remove(P.LEARNED_KEY);
   // --- Export comptable contrôlé ---
   const ex = A.bankEntriesCsv(data, { name: 'test' });
   out.ex = { balanced: ex.balanced, rows: ex.csv.split('\n').length, problems: ex.problems, firstRows: ex.csv.split('\n').slice(1, 3) };

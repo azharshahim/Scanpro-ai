@@ -1519,7 +1519,7 @@ async function mergePdfs() {
    confiance par champ, TVA multiples, lignes d'articles, lien champ -> zone de la page. */
 /* ================= V2.15 : espace de pré-comptabilité française =================
    Plan comptable personnalisable (base PCG), journaux configurables, tiers locaux,
-   règles de TVA paramétrables. Tout est local (localStorage), modifiable par le
+   règles de TVA paramétrables. Tout est local (IndexedDB), modifiable par le
    comptable, et aucune proposition n'est jamais considérée comme validée sans
    action humaine explicite. */
 const Precompta = {
@@ -1547,8 +1547,62 @@ const Precompta = {
   DEFAULT_RULES: { achatCharge: '607000', achatTva: '445660', fournisseur: '401000', venteProduit: '706000', venteTva: '445710', client: '411000', banque: '512000', caisse: '531000', journalAchat: 'HA', journalVente: 'VT', journalBanque: 'BQ' },
   RULE_LABELS: { achatCharge: 'Compte de charge (achats)', achatTva: 'TVA déductible (achats)', fournisseur: 'Compte fournisseur', venteProduit: 'Compte de produit (ventes)', venteTva: 'TVA collectée (ventes)', client: 'Compte client', banque: 'Compte banque', caisse: 'Compte caisse', journalAchat: "Journal d'achat", journalVente: 'Journal de vente', journalBanque: 'Journal de banque' },
   DEFAULT_VAT_RATES: [20, 10, 5.5, 2.1, 0],
-  _load(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? JSON.parse(JSON.stringify(fallback)) : v; } catch (e) { return JSON.parse(JSON.stringify(fallback)); } },
-  _save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} },
+  /* ---- Stockage (V2.25) : IndexedDB, avec cache mémoire synchrone ------------------
+     Avant la V2.25, ces données vivaient dans localStorage (≈ 5 Mo, écriture synchrone, échec silencieux).
+     Elles sont désormais en IndexedDB (store « kv », préfixe « pc: »). L'API reste synchrone :
+     init() charge tout en mémoire au démarrage et migre l'ancien contenu de localStorage ;
+     _save() met à jour le cache puis écrit en IndexedDB, et signale tout échec d'écriture à l'utilisateur.
+     Si IndexedDB est indisponible (navigation privée), repli sur localStorage comme avant. */
+  _cache: new Map(), _ready: false, _pending: Promise.resolve(),
+  _allKeys() { return [...Object.values(Precompta.KEYS), Precompta.BANK_RULES_KEY, Precompta.LEARNED_KEY]; },
+  async init() {
+    const legacyOf = (k) => k === Precompta.BANK_RULES_KEY ? [k, Precompta.BANK_RULES_KEY_LEGACY] : [k];
+    for (const k of Precompta._allKeys()) {
+      let v;
+      try { const rec = await Store.get('kv', 'pc:' + k); if (rec && rec.v !== undefined) v = rec.v; } catch (e) {}
+      if (v === undefined) {
+        for (const lk of legacyOf(k)) {
+          let raw = null; try { raw = localStorage.getItem(lk); } catch (e) {}
+          if (raw == null) continue;
+          let parsed; try { parsed = JSON.parse(raw); } catch (e) { continue; }
+          if (parsed == null) continue;
+          v = parsed;
+          // Migration : on ne supprime l'ancienne copie qu'une fois l'écriture IndexedDB confirmée.
+          if (!Store.isFallback && await Store.put('kv', { k: 'pc:' + k, v })) { try { localStorage.removeItem(lk); } catch (e) {} }
+          break;
+        }
+      }
+      if (v !== undefined) Precompta._cache.set(k, v);
+    }
+    Precompta._ready = true;
+    // Demande de stockage persistant : réduit le risque d'éviction des données par le navigateur.
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+  },
+  flush() { return Precompta._pending; },
+  _load(key, fallback) {
+    const v = Precompta._cache.get(key);
+    return v === undefined || v === null ? JSON.parse(JSON.stringify(fallback)) : JSON.parse(JSON.stringify(v));
+  },
+  _save(key, v) {
+    Precompta._cache.set(key, JSON.parse(JSON.stringify(v)));
+    Precompta._persist(key, v);
+  },
+  _remove(key) {
+    Precompta._cache.delete(key);
+    Precompta._pending = Precompta._pending.then(async () => {
+      try { if (!Store.isFallback) await Store.del('kv', 'pc:' + key); } catch (e) {}
+      try { localStorage.removeItem(key); if (key === Precompta.BANK_RULES_KEY) localStorage.removeItem(Precompta.BANK_RULES_KEY_LEGACY); } catch (e) {}
+    });
+  },
+  _reset() { for (const k of Precompta._allKeys()) Precompta._remove(k); },
+  _persist(key, v) {
+    Precompta._pending = Precompta._pending.then(async () => {
+      let ok = false;
+      if (!Store.isFallback) ok = await Store.put('kv', { k: 'pc:' + key, v });
+      if (!ok) { try { localStorage.setItem(key, JSON.stringify(v)); ok = true; } catch (e) {} }
+      if (!ok) toast('Échec d’enregistrement des réglages comptables (stockage plein ou refusé). Exportez vos données.', 'err', 6000);
+    });
+  },
   chart() { return Precompta._load(Precompta.KEYS.chart, Precompta.DEFAULT_CHART); },
   saveChart(c) { Precompta._save(Precompta.KEYS.chart, c); },
   account(num) { return Precompta.chart().find(a => a.num === String(num)) || null; },
@@ -1596,7 +1650,10 @@ const Precompta = {
     }
     return { tiers, duplicates: dups };
   },
-  BANK_RULES_KEY: '[REDACTED:CREDENTIAL]',
+  BANK_RULES_KEY: 'scanproAi.reglesBanque.v1',
+  // Bug historique (V2.16 → V2.24) : un texte de masquage avait été commité à la place de la vraie clé.
+  // Les règles déjà enregistrées par les utilisateurs sont lues sous cette ancienne clé puis migrées.
+  BANK_RULES_KEY_LEGACY: '[REDACTED:CREDENTIAL]',
   LEARNED_KEY: 'scanproAi.' + 'apprentissagesBanque.v1',
   DEFAULT_BANK_RULES: [
     { pattern: 'edf|engie|électricité|electricite|énergie|energie|veolia|suez', account: '606100', conf: 85, why: 'Libellé énergie/électricité reconnu' },
@@ -1721,6 +1778,13 @@ const Precompta = {
 };
 
 const Acc = {
+  /* Arrondi monétaire à 2 décimales, demi vers l'extérieur, sans erreur de représentation binaire
+     (Math.round(1.005 * 100) / 100 donne 1 ; r2(1.005) donne 1.01). */
+  r2(n) {
+    n = Number(n); if (!Number.isFinite(n)) return n;
+    const a = Math.abs(n), r = Number(Math.round(Number(a.toFixed(10) + 'e2')) + 'e-2');
+    return r === 0 ? 0 : (n < 0 ? -r : r);
+  },
   TYPES: [
     ['facture_achat', "Facture d'achat"], ['facture_vente', 'Facture de vente'], ['avoir', 'Avoir'],
     ['releve_bancaire', 'Relevé bancaire'], ['bulletin_salaire', 'Bulletin de salaire'],
@@ -1847,20 +1911,20 @@ const Acc = {
       paymentTerms: F(paymentTerms, paymentTerms ? 70 : 0),
       deposit: F(deposit != null ? String(deposit) : '', 75),
       totalHT: F(totalHT != null ? String(totalHT) : '', 85),
-      vatAmount: F(vatTotal != null ? String(Math.round(vatTotal * 100) / 100) : '', 80),
+      vatAmount: F(vatTotal != null ? String(Acc.r2(vatTotal)) : '', 80),
       totalTTC: F(totalTTC != null ? String(totalTTC) : '', 85),
       currency: F(currency, currency ? 80 : 0)
     };
     // contrôles de cohérence (valeurs reconnues uniquement, jamais recalculées à la place)
     const controls = [];
     if (totalHT != null && totalTTC != null && vatTotal != null) {
-      const calc = Math.round((totalHT + vatTotal) * 100) / 100;
+      const calc = Acc.r2((totalHT + vatTotal));
       const okCtl = Math.abs(calc - totalTTC) <= Math.max(0.05, Math.abs(totalTTC) * 0.005);
-      controls.push({ label: 'HT + TVA = TTC', status: okCtl ? 'conforme' : 'ecart', ok: okCtl, detail: `Reconnu : ${totalHT} + ${Math.round(vatTotal * 100) / 100} = ${calc} · TTC reconnu : ${totalTTC}`, recalculated: calc });
+      controls.push({ label: 'HT + TVA = TTC', status: okCtl ? 'conforme' : 'ecart', ok: okCtl, detail: `Reconnu : ${totalHT} + ${Acc.r2(vatTotal)} = ${calc} · TTC reconnu : ${totalTTC}`, recalculated: calc });
     }
     if (totalHT == null || totalTTC == null || vatTotal == null) controls.push(Acc.ctl('HT + TVA = TTC', 'impossible', `Données indispensables manquantes (HT : ${totalHT == null ? 'non reconnu' : totalHT} · TVA : ${vatTotal == null ? 'non reconnue' : vatTotal} · TTC : ${totalTTC == null ? 'non reconnu' : totalTTC}) : aucune comparaison effectuée, aucune TVA inventée.`));
     if (items.length && totalHT != null) {
-      const sum = Math.round(items.reduce((s, i) => s + i.amount, 0) * 100) / 100;
+      const sum = Acc.r2(items.reduce((s, i) => s + i.amount, 0));
       controls.push({ label: 'Somme des lignes = Total HT', ok: Math.abs(sum - totalHT) <= Math.max(0.05, Math.abs(totalHT) * 0.01), detail: `Lignes : ${sum} · HT reconnu : ${totalHT}`, recalculated: sum });
     }
     if (isAvoir && totalTTC != null && totalTTC > 0) controls.push({ label: 'Avoir à montants positifs', ok: false, detail: 'Un avoir comporte habituellement des montants négatifs : à vérifier, aucune correction automatique appliquée.', recalculated: null });
@@ -1869,8 +1933,8 @@ const Acc = {
     if (vat.length) {
       const odd = vat.filter(v => !allowedRates.includes(v.rate));
       if (odd.length) controls.push(Acc.ctl('Taux de TVA hors liste paramétrée', 'a-controler', 'Taux reconnu(s) : ' + odd.map(v => v.rate + ' %').join(', ') + ' — liste admise du dossier : ' + allowedRates.join(', ') + '. Régime et déductibilité à valider par le comptable ; aucune correction automatique.'));
-      const sumRates = Math.round(vat.reduce((s, v) => s + v.amount, 0) * 100) / 100;
-      if (totalHT != null && vatTotal != null) controls.push(Acc.ctl('Ventilation TVA par taux', Math.abs(sumRates - Math.round(vatTotal * 100) / 100) <= 0.05 ? 'conforme' : 'ecart', 'Somme des TVA par taux : ' + sumRates + ' · TVA totale reconnue : ' + Math.round(vatTotal * 100) / 100 + ' (' + vat.map(v => v.rate + ' %').join(' + ') + ')'));
+      const sumRates = Acc.r2(vat.reduce((s, v) => s + v.amount, 0));
+      if (totalHT != null && vatTotal != null) controls.push(Acc.ctl('Ventilation TVA par taux', Math.abs(sumRates - Acc.r2(vatTotal)) <= 0.05 ? 'conforme' : 'ecart', 'Somme des TVA par taux : ' + sumRates + ' · TVA totale reconnue : ' + Acc.r2(vatTotal) + ' (' + vat.map(v => v.rate + ' %').join(' + ') + ')'));
     }
     if (!vat.length && totalHT != null && totalTTC != null && Math.abs(totalHT - totalTTC) <= 0.01) controls.push(Acc.ctl('Facture sans TVA', 'a-controler', 'HT = TTC et aucune TVA reconnue : facture possiblement sans TVA (franchise, exonération, autoliquidation). Traitement fiscal à valider par le comptable — aucune TVA inventée.'));
     Acc._finishControls(controls);
@@ -1915,7 +1979,7 @@ const Acc = {
     };
     const controls = [];
     if (gross != null && empContrib != null && netSocial != null) {
-      const calc = Math.round((gross - Math.abs(empContrib)) * 100) / 100;
+      const calc = Acc.r2((gross - Math.abs(empContrib)));
       controls.push({ label: 'Brut − cotisations salariales ≈ Net social', ok: Math.abs(calc - netSocial) <= Math.max(0.05, gross * 0.01), detail: `Reconnu : ${gross} − ${Math.abs(empContrib)} = ${calc} · Net social reconnu : ${netSocial}`, recalculated: calc });
     }
     if (netPayable != null && gross != null && netPayable > gross) controls.push({ label: 'Net à payer supérieur au brut', ok: false, detail: 'Le net à payer reconnu dépasse le salaire brut reconnu : confusion possible entre les nets, à vérifier sur le bulletin.', recalculated: null });
@@ -1959,7 +2023,7 @@ const Acc = {
       const tc = totalOf('charges'), tp = totalOf('produits');
       const printed = (() => { const r = [...rows].reverse().find(x => x.section === 'resultat'); return r ? r.amountN : null; })();
       if (tc != null && tp != null) {
-        const calc = Math.round((tp - tc) * 100) / 100;
+        const calc = Acc.r2((tp - tc));
         if (printed != null) controls.push(Acc.ctl('Résultat recalculé vs résultat imprimé', Math.abs(calc - printed) <= Math.max(0.05, Math.abs(printed) * 0.005) ? 'conforme' : 'ecart', `Recalculé (produits ${tp} − charges ${tc}) : ${calc} · Résultat imprimé reconnu : ${printed}`, calc));
         else controls.push(Acc.ctl('Résultat recalculé vs résultat imprimé', 'a-controler', `Résultat recalculé : ${calc} (produits ${tp} − charges ${tc}), mais aucun résultat imprimé n'a été reconnu : comparaison impossible, valeur recalculée non certaine.`, calc));
       } else controls.push(Acc.ctl('Résultat recalculé vs résultat imprimé', 'impossible', `Totaux indispensables manquants (charges : ${tc == null ? 'non reconnues' : tc} · produits : ${tp == null ? 'non reconnus' : tp}) : aucune comparaison effectuée.`));
@@ -1968,7 +2032,7 @@ const Acc = {
       const tot = totalOf(sec); if (tot == null) continue;
       const details = rows.filter(x => x.section === sec && !x.isTotal);
       if (details.length >= 2) {
-        const sum = Math.round(details.reduce((s, x) => s + (x.amountN || 0), 0) * 100) / 100;
+        const sum = Acc.r2(details.reduce((s, x) => s + (x.amountN || 0), 0));
         controls.push(Acc.ctl('Somme des lignes ' + sec + ' vs total ' + sec, Math.abs(sum - tot) <= Math.max(0.05, Math.abs(tot) * 0.01) ? 'conforme' : 'a-controler', `Lignes reconnues : ${sum} · Total ${sec} reconnu : ${tot} (si des lignes n'ont pas été reconnues, l'écart ne prouve pas une erreur du document)`, sum));
       } else controls.push(Acc.ctl('Somme des lignes ' + sec + ' vs total ' + sec, 'impossible', `Lignes de détail insuffisantes (${details.length}) pour vérifier le total ${sec} reconnu : ${tot}.`));
     }
@@ -2010,15 +2074,15 @@ const Acc = {
     }
     // Capital restant recalculé, conservé À PART : il ne remplace jamais la valeur reconnue.
     let run = loanAmount;
-    for (const r of rows) { if (run != null) { run = Math.round((run - r.capital) * 100) / 100; r.computedRemaining = run; } }
+    for (const r of rows) { if (run != null) { run = Acc.r2((run - r.capital)); r.computedRemaining = run; } }
     const controls = [];
     rows.forEach((r, i) => {
-      const sum = Math.round((r.capital + r.interest + (r.insurance || 0)) * 100) / 100;
+      const sum = Acc.r2((r.capital + r.interest + (r.insurance || 0)));
       if (Math.abs(sum - r.total) > 0.05) controls.push({ label: 'Échéance ligne ' + (i + 1) + ' incohérente', ok: false, detail: `Capital ${r.capital} + intérêts ${r.interest} + assurance ${r.insurance || 0} = ${sum} ≠ échéance reconnue ${r.total}`, recalculated: sum });
       if (r.computedRemaining != null && Math.abs(r.computedRemaining - r.remaining) > 0.05) controls.push({ label: 'Capital restant ligne ' + (i + 1) + ' différent du recalculé', ok: false, detail: `Reconnu : ${r.remaining} · Recalculé (montant du prêt − capitaux remboursés) : ${r.computedRemaining} — la valeur reconnue est conservée.`, recalculated: r.computedRemaining });
     });
     if (loanAmount != null && rows.length) {
-      const sumCap = Math.round(rows.reduce((s, r) => s + r.capital, 0) * 100) / 100;
+      const sumCap = Acc.r2(rows.reduce((s, r) => s + r.capital, 0));
       controls.push({ label: 'Somme des capitaux remboursés vs montant du prêt', ok: Math.abs(sumCap - loanAmount) <= Math.max(0.05, loanAmount * 0.01), detail: `Capitaux reconnus : ${sumCap} · Montant du prêt reconnu : ${loanAmount} (écart normal si l'échéancier reconnu est partiel)`, recalculated: sumCap });
     }
     const dec = rows.every((r, i) => i === 0 || r.remaining <= rows[i - 1].remaining);
@@ -2047,7 +2111,7 @@ const Acc = {
     const controls = [];
     rows.forEach((r, i) => {
       if (r.originalValue != null && r.accumulated != null && r.netBookValue != null) {
-        const sum = Math.round((r.accumulated + r.netBookValue) * 100) / 100;
+        const sum = Acc.r2((r.accumulated + r.netBookValue));
         controls.push({ label: 'Immobilisation ligne ' + (i + 1) + ' : cumul + VNC = valeur d\'origine', ok: Math.abs(sum - r.originalValue) <= Math.max(0.05, r.originalValue * 0.01), detail: `Reconnu : cumul ${r.accumulated} + VNC ${r.netBookValue} = ${sum} · Valeur d'origine reconnue : ${r.originalValue}`, recalculated: sum });
       }
     });
@@ -2241,7 +2305,7 @@ const Acc = {
       rows.push({ date: dm ? dm[1] : '', label, category: cat, amount: amounts[amounts.length - 1], vat: amounts.length >= 2 ? amounts[amounts.length - 2] : null, confidence: 60 });
     }
     const total = (() => { const m = t.match(/total[^-\d\n]*(-?[\d ]+(?:[.,]\d{2})?)/i); return m ? Acc.parseAmount(m[1]) : null; })();
-    const sum = Math.round(rows.reduce((s, r) => s + (r.amount || 0), 0) * 100) / 100;
+    const sum = Acc.r2(rows.reduce((s, r) => s + (r.amount || 0), 0));
     const controls = [];
     if (total != null && rows.length) controls.push({ label: 'Somme des justificatifs vs total de la note', ok: Math.abs(sum - total) <= 0.05, detail: `Justificatifs reconnus : ${sum} · Total reconnu : ${total}`, recalculated: sum });
     const F = (v, c) => ({ value: v == null || v === '' ? Acc.NR : v, confidence: v == null || v === '' ? 0 : c, page: 0, zone: null, status: v ? 'reconnu' : 'non-reconnu' });
@@ -2265,7 +2329,7 @@ const Acc = {
     const isSale = data.docType === 'facture_vente';
     const isAvoir = data.docType === 'avoir';
     const sign = ttc < 0 ? -1 : 1;
-    const A = (n) => Math.round(Math.abs(n) * sign * 100) / 100;
+    const A = (n) => Acc.r2(Math.abs(n) * sign);
     const base = { date, piece, tiers: party, source, status: 'proposée (non validée)' };
     const vatLines = (acct, isDebit) => {
       if (Array.isArray(data.vat) && data.vat.length > 1) return data.vat.map(v => ({ ...base, journal: isSale ? R.journalVente : R.journalAchat, account: acct, label: Precompta.accountLabel(acct) + ' ' + v.rate + ' %', debit: isDebit ? A(v.amount) : 0, credit: isDebit ? 0 : A(v.amount) }));
@@ -2281,7 +2345,7 @@ const Acc = {
       { ...base, journal: R.journalAchat, account: R.fournisseur, label: Precompta.accountLabel(R.fournisseur) + ' — ' + party, debit: 0, credit: A(ttc) }
     ];
     if (isAvoir) for (const r of rows) { const d = r.debit; r.debit = r.credit; r.credit = d; r.label = 'Avoir — ' + r.label; }
-    const sd = Math.round(rows.reduce((s, r) => s + r.debit, 0) * 100) / 100, sc = Math.round(rows.reduce((s, r) => s + r.credit, 0) * 100) / 100;
+    const sd = Acc.r2(rows.reduce((s, r) => s + r.debit, 0)), sc = Acc.r2(rows.reduce((s, r) => s + r.credit, 0));
     const allowed = Precompta.vatRates();
     let needsHuman = null;
     if (Array.isArray(data.vat) && data.vat.some(v => !allowed.includes(v.rate))) needsHuman = 'taux de TVA hors liste paramétrée (' + data.vat.map(v => v.rate).join(', ') + ' %) — régime et déductibilité à valider par le comptable';
@@ -2434,8 +2498,8 @@ const Acc = {
     const unknown = transactions.filter(x => x.status === 'a-verifier').length;
     const controls = [];
     if (opening != null && closing != null) {
-      const calc = Math.round((opening + sumC - sumD) * 100) / 100;
-      controls.push({ label: 'Solde d\'ouverture + crédits − débits = clôture', ok: unknown === 0 && Math.abs(calc - closing) <= 0.05, detail: `Ouverture ${opening} + crédits ${Math.round(sumC * 100) / 100} − débits ${Math.round(sumD * 100) / 100} = ${calc} · Clôture reconnue : ${closing}` + (unknown ? ` · ${unknown} opération(s) sans sens déterminé exclue(s) du calcul` : ''), recalculated: calc });
+      const calc = Acc.r2((opening + sumC - sumD));
+      controls.push({ label: 'Solde d\'ouverture + crédits − débits = clôture', ok: unknown === 0 && Math.abs(calc - closing) <= 0.05, detail: `Ouverture ${opening} + crédits ${Acc.r2(sumC)} − débits ${Acc.r2(sumD)} = ${calc} · Clôture reconnue : ${closing}` + (unknown ? ` · ${unknown} opération(s) sans sens déterminé exclue(s) du calcul` : ''), recalculated: calc });
     }
     if (opening == null || closing == null) controls.push(Acc.ctl('Solde d\'ouverture + crédits − débits = clôture', 'impossible', `Solde d'ouverture : ${opening == null ? 'non reconnu' : opening} · Solde de clôture : ${closing == null ? 'non reconnu' : closing} : aucune comparaison effectuée.`));
     if (!transactions.length) controls.push(Acc.ctl('Transactions présentes', 'impossible', 'Aucune opération reconnue : relevé non vérifiable.'));
@@ -2447,12 +2511,12 @@ const Acc = {
       for (let i = 1; i < withBal.length; i++) {
         const prev = withBal[i - 1], x = withBal[i];
         if (x.debit == null && x.credit == null) continue;
-        const expected = Math.round((prev.balance + (x.credit || 0) - (x.debit || 0)) * 100) / 100;
+        const expected = Acc.r2((prev.balance + (x.credit || 0) - (x.debit || 0)));
         steps++; if (Math.abs(expected - x.balance) > 0.05) breaks++;
       }
       if (steps) controls.push(Acc.ctl('Cohérence des soldes ligne à ligne', breaks ? 'ecart' : 'conforme', breaks ? breaks + ' rupture(s) de solde sur ' + steps + ' enchaînement(s) vérifié(s) : un montant, un sens ou un solde est probablement mal lu.' : steps + ' enchaînement(s) de solde vérifié(s) sans rupture (solde précédent + crédit − débit = solde de la ligne).'));
     }
-    if (printedTotals) controls.push(Acc.ctl('Totaux imprimés du relevé vs opérations extraites', (Math.abs(sumD - printedTotals.debit) <= 0.05 && Math.abs(sumC - printedTotals.credit) <= 0.05) ? 'conforme' : 'ecart', 'Imprimé : débits ' + printedTotals.debit + ' · crédits ' + printedTotals.credit + ' — Extrait : débits ' + Math.round(sumD * 100) / 100 + ' · crédits ' + Math.round(sumC * 100) / 100 + (Math.abs(sumD - printedTotals.debit) > 0.05 || Math.abs(sumC - printedTotals.credit) > 0.05 ? ' : des opérations manquent ou des montants/sens sont erronés.' : '')));
+    if (printedTotals) controls.push(Acc.ctl('Totaux imprimés du relevé vs opérations extraites', (Math.abs(sumD - printedTotals.debit) <= 0.05 && Math.abs(sumC - printedTotals.credit) <= 0.05) ? 'conforme' : 'ecart', 'Imprimé : débits ' + printedTotals.debit + ' · crédits ' + printedTotals.credit + ' — Extrait : débits ' + Acc.r2(sumD) + ' · crédits ' + Acc.r2(sumC) + (Math.abs(sumD - printedTotals.debit) > 0.05 || Math.abs(sumC - printedTotals.credit) > 0.05 ? ' : des opérations manquent ou des montants/sens sont erronés.' : '')));
     if (duplicates.length) controls.push({ label: 'Doublons potentiels', ok: false, detail: duplicates.length + ' opération(s) avec même date, libellé et montant : signalées, jamais supprimées automatiquement.', recalculated: null });
     if (unknown) controls.push({ label: 'Opérations à vérifier', ok: false, detail: unknown + ' opération(s) sans sens (débit/crédit) déterminé : à classer manuellement.', recalculated: null });
     const acctNum = (t.match(/compte\s*(?:courant\s*)?n°\s*(\d[\d ]{5,}\d)/i) || [])[1] || '';
@@ -2470,7 +2534,7 @@ const Acc = {
     };
     Acc._finishControls(controls); // V2.22 : statut explicite sur tous les contrôles (y compris les contrôles bruts)
     return { docType: 'releve_bancaire', kind: 'bank', fields, transactions, duplicates, controls,
-      totals: { credit: Math.round(sumC * 100) / 100, debit: Math.round(sumD * 100) / 100, count: transactions.length },
+      totals: { credit: Acc.r2(sumC), debit: Acc.r2(sumD), count: transactions.length },
       disclaimer: "Relevé reconnu localement. Contrôles de cohérence uniquement : ceci n'est pas un rapprochement bancaire complet (aucune comparaison avec des écritures comptables)." };
   },
   /* Propositions de comptes pour un relevé bancaire (V2.16) : journal BQ du dossier,
@@ -2608,7 +2672,7 @@ const Acc = {
       if (!map.has(key)) map.set(key, { key, tiers: pr.tiers, sens: pr.sens, nature: pr.nature, account: pr.counterAccount,
         accountLabel: pr.counterLabel, confidence: pr.confidence, confLevel: pr.confLevel, origin: pr.origin,
         explanation: pr.explanation, indexes: [], total: 0 });
-      const g = map.get(key); g.indexes.push(pr.index); g.total = Math.round((g.total + (pr.amount || 0)) * 100) / 100;
+      const g = map.get(key); g.indexes.push(pr.index); g.total = Acc.r2((g.total + (pr.amount || 0)));
       g.confidence = Math.min(g.confidence, pr.confidence);
     }
     const groups = [...map.values()].sort((a, b) => b.indexes.length - a.indexes.length);
@@ -2640,7 +2704,7 @@ const Acc = {
         rows.push([pr.date, pr.journal, pr.reference || (docMeta.invoiceNumber || ''), e.account, pr.tiers || '', pr.label, pr.reference || '', nfr(e.debit), nfr(e.credit), pr.status]);
       }
     }
-    totalDebit = Math.round(totalDebit * 100) / 100; totalCredit = Math.round(totalCredit * 100) / 100;
+    totalDebit = Acc.r2(totalDebit); totalCredit = Acc.r2(totalCredit);
     const balanced = Math.abs(totalDebit - totalCredit) <= 0.01;
     // V2.23 — le déséquilibre est une anomalie explicite du fichier, pas seulement une info du dialogue d'export.
     if (!balanced && rows.length > 1) problems.push('Écritures déséquilibrées : total débit ' + totalDebit + ' ≠ total crédit ' + totalCredit + ' — ne pas importer sans correction');
@@ -3046,7 +3110,7 @@ Object.assign(Actions, {
   'pc-toggle': (el) => { const c = Precompta.chart(); const a = c.find(x => x.num === el.dataset.num); if (a) { a.active = !a.active; Precompta.saveChart(c); render(); } },
   'pc-rules': () => pcEditRules(),
   'pc-add': () => pcAddAccount(),
-  'pc-reset': () => { localStorage.removeItem(Precompta.KEYS.chart); localStorage.removeItem(Precompta.KEYS.rules); localStorage.removeItem(Precompta.KEYS.journals); localStorage.removeItem(Precompta.KEYS.vat); render(); toast('Plan comptable, journaux et règles réinitialisés aux propositions PCG par défaut', 'ok'); },
+  'pc-reset': () => { Precompta._remove(Precompta.KEYS.chart); Precompta._remove(Precompta.KEYS.rules); Precompta._remove(Precompta.KEYS.journals); Precompta._remove(Precompta.KEYS.vat); render(); toast('Plan comptable, journaux et règles réinitialisés aux propositions PCG par défaut', 'ok'); },
   'pc-rules-save': () => pcSaveRules(),
   'pc-add-save': () => pcSaveAccount(),
   'acc-open-doc': async () => { if (App.accDocId) { App.detailTab = 'preview'; go('detail', App.accDocId); } },
@@ -4022,6 +4086,7 @@ async function init() {
   document.documentElement.dataset.theme = Settings.get('theme') || 'light';
   await Store.open();
   if (Store.isFallback || Store._writeError) Store._notifyStorage();
+  await Precompta.init();
   App.docs = await Repo.list();
   // Service worker : vérifier activement les mises à jour et signaler l'état hors-ligne
   if ('serviceWorker' in navigator) {

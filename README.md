@@ -1,9 +1,11 @@
-# ScanPro AI — V2.21 (scanner + espace Comptabilité local)
+# ScanPro AI — V2.25 (scanner + espace Comptabilité local)
 
 Scanner de documents pour Android (web app installable) : caméra, **détection automatique des
 contours**, **correction de perspective**, redressement, recadrage, filtres avancés,
 **OCR réel français/anglais**, texte éditable, **export PDF**, fusion de PDF, OCR des PDF importés,
 assistant local et **espace Comptabilité** (factures, relevés, paie, états, prêts) — **traitement sur l'appareil, sans compte** (voir confidentialité ci-dessous).
+
+**Version courante : voir `package.json` (source unique, injectée dans `index.html`, `sw.js` et `window.ScanPro.version` par `python3 build.py`).** Audit et corrections V2.25 : `docs/AUDIT-V225.md`.
 
 **Versions** — V2 : `docs/V2-NOUVEATURES.md` · V2.1 : `docs/V2.1-NOUVEATURES.md` · V2.2 : `docs/V2.2-NOUVEATURES.md` · V2.3 : `docs/V2.3-NOUVEATURES.md` · V2.4 : `docs/V2.4-NOUVEATURES.md`.
 
